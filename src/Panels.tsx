@@ -1,3 +1,4 @@
+import { GenerationTime } from "./GenerationTime";
 import { useState } from "react";
 import {
   Check,
@@ -336,6 +337,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                   <h3>
                     <History />
                     {new Date(item.date).toLocaleString()}
+                    <GenerationTime seconds={item.elapsedSeconds} />
                   </h3>
                   <p>{item.config.prompt}</p>
                   <code>{item.path}</code>

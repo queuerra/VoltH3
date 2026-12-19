@@ -1,3 +1,4 @@
+import { GenerationTime } from "./GenerationTime";
 import { useState, useEffect } from "react";
 import {
   ArrowLeftRight,
@@ -131,7 +132,10 @@ function Preview({ s, open }: Props) {
                     : s.job?.status === "queued"
                       ? "キューで待機中"
                       : "生成中"}{" "}
-            · {s.job?.progress || 0}%
+            · {s.job?.progress || 0}%{" "}
+            {s.active?.id === s.job?.id && s.job?.status !== "queued" && (
+              <GenerationTime seconds={s.job?.elapsed_s} />
+            )}
           </h2>
           <progress max={100} value={s.job?.progress || 0} />
           <code>{s.active?.id}</code>
@@ -231,6 +235,9 @@ export function App() {
             <h1>Video Studio</h1>
             <span className="tag">FL2VA</span>
             <span className="spacer" />
+            {!s.locked && (
+              <GenerationTime seconds={s.selected?.elapsedSeconds} />
+            )}
             {s.selected && !s.locked && (
               <button
                 onClick={() =>

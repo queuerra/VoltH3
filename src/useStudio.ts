@@ -8,6 +8,7 @@ export type RecordItem = {
   config: Values;
   date: number;
   path?: string;
+  elapsedSeconds?: number;
 };
 function useSaved<T>(
   key: string,
@@ -148,7 +149,7 @@ export function useStudio() {
           setSaving(true);
           const path = await api<string>({ url, key }, "download", item.id);
           if (stopped) return;
-          const done = { ...item, path };
+          const done = { ...item, path, elapsedSeconds: j.elapsed_s };
           setSelected(done);
           setHistory((list) =>
             [done, ...list.filter((x) => x.id !== item.id)].slice(0, 100),

@@ -11,6 +11,7 @@ export type Job = {
   id: string;
   status: "queued" | "in_progress" | "completed" | "failed";
   progress: number;
+  elapsed_s?: number;
   error?: { message: string };
 };
 export function api<T>(
