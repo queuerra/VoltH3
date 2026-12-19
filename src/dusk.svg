@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0a1120"/><stop offset=".35" stop-color="#1c4053"/><stop offset=".58" stop-color="#84b2a6"/><stop offset=".7" stop-color="#1c4046"/><stop offset="1" stop-color="#0d151e"/></linearGradient>
+ <radialGradient id="mist"><stop stop-color="#e3ffbc" stop-opacity=".72"/><stop offset="1" stop-color="#86e5b8" stop-opacity="0"/></radialGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#eeffc8"/><stop offset="1" stop-color="#c8ffc1" stop-opacity=".12"/></linearGradient>
+ <pattern id="stars" width="320" height="170" patternUnits="userSpaceOnUse"><path fill="#def5fd" d="M22 32h2v2h-2zM88 102h1v1h-1zM205 126h2v1h-2zM102 84h1v1h-1zM180 40h1v1h-1zM278 34h1v2h-1zM309 139h1v1h-1z"/></pattern>
+ <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".52" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs>
+<rect width="1200" height="620" fill="url(#sky)"/><rect width="1200" height="320" fill="url(#stars)" opacity=".68"/>
+<ellipse cx="656" cy="324" rx="470" ry="302" fill="url(#mist)"/><circle cx="657" cy="284" r="111" fill="url(#sun)"/>
+<path fill="#68998d" d="M0 340L220 252 435 313 510 289 546 307 588 293 639 322 668 311 724 322 863 245 1200 365V415H0Z"/>
+<path fill="#345e62" d="M0 158L120 255 248 238 349 287 425 303 542 351 644 368 722 358 846 276 935 260 1200 152V436H0Z"/>
+<path fill="#1e424b" d="M0 99L121 190 174 196 246 256 311 271 381 339 545 391 657 403 747 369 866 315 914 279 993 259 1096 181 1200 147V462H0Z"/>
+<path fill="#102d36" d="M0 178L97 225 168 317 240 329 304 364 475 408 560 419 734 413 865 367 985 302 1031 302 1200 215V461H0Z"/>
+<path fill="#183a41" d="M0 420H1200V620H0Z"/><path fill="#659587" d="M619 420h106l-53 4 82 3-199 1 123 4-50 4 124 3-189 2 106 7-209 4 196 1-5 8-129 5 223 1-152 6 162 11-243 8 210 4-274 12 241 2-129 18 161 7-269 6 131 16-233 9 347 21-289 11 359 7-105 15H250l259-16-142-8 193-22-153-11 120-12-87-11 91-14-158-15 252-24-188-12 157-9-84-10 87-8-36-8 67-9z" opacity=".55"/>
+<path fill="#0b1a24" d="M0 300L140 335 178 383 247 397 389 428 453 436 223 448 364 474 59 509 0 518zM1200 296L1111 321 1044 378 945 412 806 425 988 442 823 459 1120 480 882 507 1200 600Z"/>
+<path fill="#080f16" d="M0 385L146 439 305 471 474 529 134 551 471 620H0ZM1200 380L1100 441 928 478 751 531 985 532 718 580 555 620H1200Z"/>
+<rect width="1200" height="620" filter="url(#noise)" opacity=".13"/>
+</svg>

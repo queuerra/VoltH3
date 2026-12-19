@@ -1,0 +1,383 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use base64::engine::general_purpose::STANDARD;
+use reqwest::{Client, Method, Response, Url};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
+use tauri::{AppHandle, Manager, State};
+use tokio::{fs, io::AsyncWriteExt};
+
+type Result<T> = std::result::Result<T, String>;
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+struct Backend {
+    client: Client,
+    selected: Mutex<HashSet<PathBuf>>,
+}
+#[derive(Deserialize)]
+struct Server {
+    url: String,
+    key: String,
+}
+
+fn media_type(path: &Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()?.to_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "safetensors" => "application/x-safetensors",
+        _ => return None,
+    })
+}
+
+#[tauri::command]
+async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result<Option<PathBuf>> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let picked = match kind.as_str() {
+        "folder" => dialog.pick_folder().await,
+        "model" => {
+            dialog
+                .add_filter("Model", &["safetensors"])
+                .pick_file()
+                .await
+        }
+        "file" => dialog.pick_file().await,
+        "image" => {
+            dialog
+                .add_filter("Image", &["png", "jpg", "jpeg", "webp", "bmp"])
+                .pick_file()
+                .await
+        }
+        "media" => {
+            dialog
+                .add_filter(
+                    "Media",
+                    &[
+                        "png",
+                        "jpg",
+                        "jpeg",
+                        "webp",
+                        "bmp",
+                        "mp4",
+                        "mov",
+                        "webm",
+                        "wav",
+                        "mp3",
+                        "flac",
+                        "ogg",
+                        "safetensors",
+                    ],
+                )
+                .pick_file()
+                .await
+        }
+        _ => return Err("選択形式が不正です".into()),
+    };
+    let Some(file) = picked else { return Ok(None) };
+    let path = file.path().to_owned();
+    if kind == "media" || kind == "image" {
+        let mime = media_type(&path).ok_or("非対応のファイル形式です")?;
+        if mime.starts_with("image/") {
+            app.asset_protocol_scope().allow_file(&path).map_err(err)?;
+        }
+        state.selected.lock().map_err(err)?.insert(path.clone());
+    }
+    Ok(Some(path))
+}
+
+// Only files explicitly picked as media during this session may become uploads.
+// Encode directly into the JSON body, without putting base64 data in WebView/IPC.
+fn encode_body(value: &Value, allowed: &HashSet<PathBuf>, out: &mut Vec<u8>) -> Result<()> {
+    match value {
+        Value::Object(obj) if obj.contains_key("$upload") => {
+            let path = Path::new(obj["$upload"].as_str().ok_or("ファイル指定が不正です")?);
+            if !allowed.contains(path) {
+                return Err(format!(
+                    "ファイルを選択し直してください: {}",
+                    path.display()
+                ));
+            }
+            let mime = media_type(path).ok_or("非対応の形式です")?;
+            let size = path.metadata().map_err(err)?.len();
+            if size == 0
+                || size > 192 * 1024 * 1024
+                || out.len() as u64 + size.div_ceil(3) * 4 > 256 * 1024 * 1024
+            {
+                return Err("空ファイル、または既定の送信上限 (256 MB) を超えています".into());
+            }
+            out.extend_from_slice(format!("\"data:{mime};base64,").as_bytes());
+            let mut writer = base64::write::EncoderWriter::new(&mut *out, &STANDARD);
+            std::io::copy(&mut std::fs::File::open(path).map_err(err)?, &mut writer)
+                .map_err(err)?;
+            writer.finish().map_err(err)?;
+            drop(writer);
+            let suffix = obj.get("suffix").and_then(Value::as_str).unwrap_or("");
+            out.extend_from_slice(&serde_json::to_vec(suffix).map_err(err)?[1..]);
+        }
+        Value::Object(obj) => {
+            out.push(b'{');
+            for (n, (key, v)) in obj.iter().enumerate() {
+                if n > 0 {
+                    out.push(b',')
+                };
+                serde_json::to_writer(&mut *out, key).map_err(err)?;
+                out.push(b':');
+                encode_body(v, allowed, out)?;
+            }
+            out.push(b'}');
+        }
+        Value::Array(arr) => {
+            out.push(b'[');
+            for (n, v) in arr.iter().enumerate() {
+                if n > 0 {
+                    out.push(b',')
+                };
+                encode_body(v, allowed, out)?;
+            }
+            out.push(b']');
+        }
+        _ => serde_json::to_writer(out, value).map_err(err)?,
+    }
+    Ok(())
+}
+
+fn job_id(id: &str) -> Result<&str> {
+    if !id.starts_with("vid_")
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("不正なジョブ ID".into());
+    }
+    Ok(id)
+}
+fn endpoint(base: &str, path: &str) -> Result<Url> {
+    let mut url = Url::parse(base.trim()).map_err(err)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("HTTP(S) サーバーの URL を指定してください".into());
+    }
+    url.set_path(&format!("{}{path}", url.path().trim_end_matches('/')));
+    Ok(url)
+}
+async fn send(
+    state: &Backend,
+    server: &Server,
+    method: Method,
+    path: &str,
+    data: Option<Value>,
+) -> Result<Response> {
+    let mut req = state.client.request(method, endpoint(&server.url, path)?);
+    if !server.key.is_empty() {
+        req = req.bearer_auth(&server.key);
+    }
+    if let Some(data) = data {
+        let selected = state.selected.lock().map_err(err)?.clone();
+        let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>> {
+            let mut buf = vec![];
+            encode_body(&data, &selected, &mut buf)?;
+            Ok(buf)
+        })
+        .await
+        .map_err(err)??;
+        req = req.header("Content-Type", "application/json").body(bytes);
+    }
+    let res = req
+        .send()
+        .await
+        .map_err(|e| format!("tela に接続できません。URL と起動状態を確認してください。{e}"))?;
+    let status = res.status();
+    if !status.is_success() {
+        let text = res.text().await.unwrap_or_default();
+        let v = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+        let message = v["error"]["message"].as_str().unwrap_or(&text);
+        return Err(format!(
+            "HTTP {status}: {}",
+            message.chars().take(900).collect::<String>()
+        ));
+    }
+    Ok(res)
+}
+
+async fn download(mut res: Response, dir: PathBuf, id: &str) -> Result<PathBuf> {
+    fs::create_dir_all(&dir).await.map_err(err)?;
+    let target = dir.join(format!("{}.mp4", job_id(id)?));
+    let tmp = target.with_extension("part");
+    let result = async {
+        let mut file = fs::File::create(&tmp).await.map_err(err)?;
+        let mut size = 0;
+        while let Some(chunk) = res.chunk().await.map_err(err)? {
+            file.write_all(&chunk).await.map_err(err)?;
+            size += chunk.len();
+        }
+        if size == 0 {
+            return Err("空の動画です".to_string());
+        }
+        file.flush().await.map_err(err)?;
+        drop(file);
+        fs::rename(&tmp, &target).await.map_err(err)?;
+        Ok(target)
+    }
+    .await;
+    if result.is_err() {
+        let _ = fs::remove_file(tmp).await;
+    }
+    result
+}
+
+fn videos(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_local_data_dir().map_err(err)?.join("videos"))
+}
+#[tauri::command]
+async fn api(
+    app: AppHandle,
+    state: State<'_, Backend>,
+    server: Server,
+    op: String,
+    id: Option<String>,
+    body: Option<Value>,
+) -> Result<Value> {
+    let job = || job_id(id.as_deref().unwrap_or_default());
+    let (method, path) = match op.as_str() {
+        "health" => (Method::GET, "/health".into()),
+        "models" => (Method::GET, "/v1/models".into()),
+        "free" => (Method::POST, "/free".into()),
+        "create" => (Method::POST, "/v1/videos".into()),
+        "remix" => (Method::POST, format!("/v1/videos/{}/remix", job()?)),
+        "status" => (Method::GET, format!("/v1/videos/{}", job()?)),
+        "cancel" => (Method::DELETE, format!("/v1/videos/{}", job()?)),
+        "download" => (Method::GET, format!("/v1/videos/{}/content", job()?)),
+        _ => return Err("未対応の操作です".into()),
+    };
+    let res = send(&state, &server, method, &path, body).await?;
+    if op == "download" {
+        return Ok(json!(download(res, videos(&app)?, job()?).await?));
+    }
+    res.json().await.map_err(err)
+}
+#[tauri::command]
+async fn export_video(app: AppHandle, id: String) -> Result<()> {
+    let filename = format!("{}.mp4", job_id(&id)?);
+    let source = videos(&app)?.join(&filename);
+    if let Some(dest) = rfd::AsyncFileDialog::new()
+        .set_file_name(filename)
+        .add_filter("Video", &["mp4"])
+        .save_file()
+        .await
+    {
+        if dest.path() != source {
+            fs::copy(source, dest.path()).await.map_err(err)?;
+        }
+    }
+    Ok(())
+}
+fn main() {
+    let client = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .read_timeout(Duration::from_secs(120))
+        .build()
+        .expect("HTTP client");
+    tauri::Builder::default()
+        .manage(Backend {
+            client,
+            selected: Mutex::default(),
+        })
+        .invoke_handler(tauri::generate_handler![pick, api, export_video])
+        .run(tauri::generate_context!())
+        .expect("Volth3");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    #[test]
+    fn selected_media_only() {
+        let path = std::env::temp_dir().join(format!("volth-test-{}.png", std::process::id()));
+        std::fs::write(&path, b"abcde").unwrap();
+        let data = json!({"first-frame":{"$upload":path},"refs":[{"data":{"$upload":path}}],"prompt":"テスト"});
+        assert!(encode_body(&data, &HashSet::new(), &mut vec![]).is_err());
+        let mut bytes = vec![];
+        encode_body(&data, &HashSet::from([path.clone()]), &mut bytes).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["first-frame"], "data:image/png;base64,YWJjZGU=");
+        assert_eq!(value["refs"][0]["data"], value["first-frame"]);
+    }
+    #[test]
+    fn restricted_routes() {
+        assert!(job_id("vid_../x").is_err());
+        assert!(job_id("vid_4_0123").is_ok());
+        assert!(endpoint("file:///C:/", "/health").is_err());
+        assert_eq!(
+            endpoint("http://localhost:8765/gpu/", "/health")
+                .unwrap()
+                .as_str(),
+            "http://localhost:8765/gpu/health"
+        );
+    }
+    #[test]
+    fn authenticated_stream_download() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            key: "example".into(),
+        };
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0; 1024];
+            let n = stream.read(&mut buf).unwrap();
+            let h = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+            assert!(h.contains("authorization: bearer example"));
+            assert!(h.starts_with("get /v1/videos/vid_mock/content "));
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 5\r\n\r\nhello",
+                )
+                .unwrap();
+        });
+        tauri::async_runtime::block_on(async {
+            let state = Backend {
+                client: Client::builder().no_proxy().build().unwrap(),
+                selected: Mutex::default(),
+            };
+            let response = send(
+                &state,
+                &server,
+                Method::GET,
+                "/v1/videos/vid_mock/content",
+                None,
+            )
+            .await
+            .unwrap();
+            let dir = std::env::temp_dir().join(format!("volth3-test-{}", std::process::id()));
+            let target = download(response, dir.clone(), "vid_mock").await.unwrap();
+            assert_eq!(fs::read(&target).await.unwrap(), b"hello");
+            assert!(!target.with_extension("part").exists());
+            fs::remove_file(target).await.unwrap();
+            fs::remove_dir(dir).await.unwrap();
+        });
+        worker.join().unwrap();
+    }
+}
