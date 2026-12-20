@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod files;
+mod vlm;
 use base64::engine::general_purpose::STANDARD;
+use files::Files;
 use reqwest::{Client, Method, Response, Url};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -75,6 +78,7 @@ async fn pick_refs(
         app.asset_protocol_scope().allow_file(path).map_err(err)?;
         paths.push(path.to_owned());
     }
+    app.state::<Files>().remember_images(&paths)?;
     state
         .selected
         .lock()
@@ -114,6 +118,8 @@ async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result
         if !mime.starts_with("application/") {
             app.asset_protocol_scope().allow_file(&path).map_err(err)?;
         }
+        app.state::<Files>()
+            .remember_images(std::slice::from_ref(&path))?;
         state.selected.lock().map_err(err)?.insert(path.clone());
     }
     Ok(Some(path))
@@ -318,11 +324,29 @@ fn main() {
         .build()
         .expect("HTTP client");
     tauri::Builder::default()
+        .setup(|app| {
+            app.manage(Files::load(app.handle())?);
+            Ok(())
+        })
+        .manage(vlm::Worker::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<vlm::Worker>().stop();
+            }
+        })
         .manage(Backend {
             client,
             selected: Mutex::default(),
         })
-        .invoke_handler(tauri::generate_handler![pick, pick_refs, api, export_video])
+        .invoke_handler(tauri::generate_handler![
+            pick,
+            pick_refs,
+            api,
+            export_video,
+            files::vlm_files,
+            vlm::generate_prompt,
+            vlm::stop_vlm
+        ])
         .run(tauri::generate_context!())
         .expect("Volth3");
 }

@@ -83,7 +83,7 @@ export function Settings({ s, open }: Props) {
               aria-pressed={s.mode === mode}
               onClick={() => s.switchMode(mode)}
             >
-              {mode} · {mode === "FL2VA" ? "開始・終了" : "参照素材"}
+              {mode}
             </button>
           ))}
         </div>
@@ -166,10 +166,16 @@ export function Settings({ s, open }: Props) {
         <button
           className="accent generate"
           onClick={() => (s.ready ? s.generate() : open("server"))}
-          disabled={s.locked}
+          disabled={s.locked || s.prompting}
         >
           <Zap />
-          {s.locked ? "処理中" : s.ready ? "動画を生成" : "tela に接続"}
+          {s.prompting
+            ? "プロンプト生成中"
+            : s.locked
+              ? "処理中"
+              : s.ready
+                ? "動画を生成"
+                : "tela に接続"}
           <ArrowRight />
         </button>
       </footer>

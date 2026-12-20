@@ -49,6 +49,7 @@ export function useStudio() {
   const [failure, setFailure] = useState("");
   const [notice, error] = useState("");
   const [job, progress] = useState<Job>();
+  const [prompting, setPrompting] = useState(false);
   const [posting, setPosting] = useState(false);
   const [paused, pause] = useState(false);
   const [refresh, reload] = useState(0);
@@ -139,7 +140,7 @@ export function useStudio() {
     });
   }
   async function generate() {
-    if (locked || !ready) return;
+    if (locked || prompting || !ready) return;
     error("");
     setPosting(true);
     try {
@@ -237,6 +238,8 @@ export function useStudio() {
     error,
     job,
     active,
+    prompting,
+    setPrompting,
     posting,
     paused,
     pause,

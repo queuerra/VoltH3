@@ -1,3 +1,5 @@
+import { PromptAssistant } from "./PromptAssistant";
+import { refTemplate } from "./prompt";
 import { ReferenceInputs } from "./ReferenceInputs";
 import { GenerationTime } from "./GenerationTime";
 import { useState, useEffect, useRef } from "react";
@@ -22,8 +24,17 @@ import { useStudio } from "./useStudio";
 import { frames } from "./parameters";
 import { asset, pick, exportVideo } from "./api";
 import { basename } from "./request";
+function FramePreview({ path }: { path: string }) {
+  const [missing, setMissing] = useState(false);
+  return missing ? (
+    <small className="warn">要再選択</small>
+  ) : (
+    <img src={asset(path)} alt="再選択" onError={() => setMissing(true)} />
+  );
+}
 function Keyframes({ s }: Props) {
   const { v, change } = s;
+  const [revision, refresh] = useState(0);
   const [first, last] = frames.map((f) => v[f.key] || "");
   return (
     <>
@@ -60,13 +71,20 @@ function Keyframes({ s }: Props) {
                 onClick={async () => {
                   try {
                     const file = await pick("image");
-                    if (file) change(f.key, "@" + file);
+                    if (file) {
+                      change(f.key, "@" + file);
+                      refresh((value) => value + 1);
+                    }
                   } catch (e) {
                     s.error(String(e));
                   }
                 }}
               >
-                {path ? <img src={asset(path)} alt="再選択" /> : <ImagePlus />}
+                {path ? (
+                  <FramePreview key={`${revision}:${path}`} path={path} />
+                ) : (
+                  <ImagePlus />
+                )}
                 <span>
                   {f.label}
                   <small>{path ? basename(path) : "画像を選択"}</small>
@@ -89,22 +107,6 @@ function Keyframes({ s }: Props) {
     </>
   );
 }
-const template = `subject_definitions:
-<Subject 1>:
-
-summary:
-[reference generation]
-
-retention_analysis:
-<Subject 1> (throughout [Shot 1]):
-
-detailed_description:
-[Shot 1]
-
-overall_soundscape:
-
-non_diegetic_music:
-N/A`;
 function Inputs(props: Props) {
   const { s } = props;
   const { v, change } = s;
@@ -128,7 +130,7 @@ function Inputs(props: Props) {
       {ref ? (
         <>
           <ReferenceInputs s={s} insert={insert} />
-          <details>
+          <details open={frames.some((f) => !!v[f.key])}>
             <summary>
               <ChevronDown />
               開始・終了フレームも指定{" "}
@@ -145,7 +147,7 @@ function Inputs(props: Props) {
         プロンプト
         <span className="spacer" />
         {ref && !v.prompt && (
-          <button className="plain" onClick={() => insert(template)}>
+          <button className="plain" onClick={() => insert(refTemplate)}>
             6項目のひな形
           </button>
         )}
@@ -163,6 +165,7 @@ function Inputs(props: Props) {
         value={v.prompt || ""}
         onChange={(e) => change("prompt", e.target.value)}
       />
+      <PromptAssistant s={s} />
       <button className="plain neg" onClick={() => setNeg(!neg)}>
         <ChevronDown />
         ネガティブプロンプト {v["prompt-neg"] ? "•" : ""}

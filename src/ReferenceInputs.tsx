@@ -13,7 +13,7 @@ import { basename, lines } from "./request";
 import {
   mediaKind,
   readRef,
-  referenceLabels,
+  referenceInfo,
   writeRef,
   type MediaKind,
 } from "./references";
@@ -28,16 +28,13 @@ export function ReferenceInputs({
 }) {
   const { v, change } = s;
   const list = lines(v.refs);
-  const kinds = [
-    mediaKind(v.input_reference || ""),
-    ...list.map((line) => mediaKind(readRef(line).path)),
-  ];
-  const videos = kinds.filter((k) => k === "video").length + (v.remix ? 1 : 0);
-  const offset = Math.max(
-    0,
-    Math.min(videos, Math.floor(Number(v.soundtracks) || 0)),
-  );
-  const labels = referenceLabels(list, v.input_reference, v.remix, offset);
+  const {
+    kinds,
+    videos,
+    offset,
+    labels: allLabels,
+  } = referenceInfo(list, v.input_reference, v.remix, v.soundtracks);
+  const labels = allLabels.slice(1);
   const save = (next: string[]) => change("refs", next.join("\n"));
   async function add(kind: MediaKind) {
     try {

@@ -1,0 +1,202 @@
+import { invoke } from "@tauri-apps/api/core";
+import { ChevronDown, FolderOpen, WandSparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { asset } from "./api";
+import { basename } from "./request";
+import { promptInput, runWithFallback } from "./prompt";
+import type { Studio } from "./useStudio";
+import type { Mode } from "./workflow";
+
+const labels = {
+  runtime: "llama-server.exe",
+  model: "VLM 本体 (.gguf)",
+  projector: "mmproj (.gguf)",
+};
+type FileKey = keyof typeof labels;
+type ModelFiles = Record<FileKey, string>;
+
+// Resolve images through Tauri's preview scope, not an arbitrary path read command.
+async function thumbnail(path: string) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = asset(path);
+  try {
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(
+      1,
+      768 / Math.max(image.naturalWidth, image.naturalHeight),
+    );
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas
+      .getContext("2d")!
+      .drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.9);
+  } catch {
+    throw Error(`画像を選択し直してください: ${basename(path)}`);
+  }
+}
+
+export function PromptAssistant({ s }: { s: Studio }) {
+  const [files, setFiles] = useState<ModelFiles>();
+  const [wish, setWish] = useState("");
+  const [cpu, setCpu] = useState(
+    () => localStorage.getItem("vlmCpu") === "true",
+  );
+  const [result, setResult] = useState<{ mode: Mode; text: string }>();
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const cancelled = useRef(false);
+  const { prompt, pictures, omitted } = promptInput(s.v, wish);
+  const ready = files?.runtime && files.model && files.projector;
+  const busy = s.prompting;
+  async function select(pick?: FileKey) {
+    try {
+      setFiles(await invoke<ModelFiles>("vlm_files", { pick }));
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  useEffect(() => {
+    void select();
+  }, []);
+
+  async function generate() {
+    if (busy || s.locked || !ready) return;
+    cancelled.current = false;
+    s.setPrompting(true);
+    setError("");
+    setStatus("画像を準備中…");
+    try {
+      const images: string[] = [];
+      for (const { path } of pictures) {
+        if (cancelled.current) return;
+        images.push(await thumbnail(path));
+      }
+      let fallback = false;
+      const text = await runWithFallback(cpu, async (useCpu) => {
+        if (cancelled.current) throw Error("中止");
+        fallback = useCpu && !cpu;
+        setStatus(
+          fallback
+            ? "VRAM 不足のため CPU で再試行中…"
+            : `VLM を起動・生成中（${useCpu ? "CPU" : "自動"}）…`,
+        );
+        return invoke<string>("generate_prompt", {
+          input: { prompt, images, cpu: useCpu },
+        });
+      });
+      if (!cancelled.current) {
+        setResult({ mode: s.mode, text });
+        setStatus(fallback ? "VRAM 不足のため CPU で生成しました。" : "");
+      }
+    } catch (e) {
+      setStatus("");
+      if (!cancelled.current) setError(String(e));
+    } finally {
+      if (cancelled.current) setStatus("中止しました。");
+      s.setPrompting(false);
+    }
+  }
+  return (
+    <details className="assistant">
+      <summary>
+        <ChevronDown />
+        <WandSparkles />
+        ローカル VLM でプロンプトを生成{busy && <small>生成中…</small>}
+      </summary>
+      <p>
+        信頼できる llama.cpp と小型の視覚言語モデル、対応する画像用 mmproj
+        を選択してください。無検閲版も指定できます。アプリはモデルを取得しません。
+      </p>
+      <div className="vlm-files">
+        {(Object.keys(labels) as FileKey[]).map((key) => (
+          <button
+            key={key}
+            disabled={busy}
+            onClick={() => select(key)}
+            title={files?.[key] || labels[key]}
+          >
+            <FolderOpen />
+            <span>
+              {labels[key]}
+              <small>{basename(files?.[key] || "") || "選択…"}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p>
+        現在の下書きと画像 {pictures.length} 枚
+        {omitted > 0 && `（残り${omitted}枚は対象外）`}を使用します。
+        {s.mode === "Ref2VA" && "動画・音声はタグのみです。"}{" "}
+        画像なしでも生成できます。
+      </p>
+      <label>
+        希望する内容（任意）
+        <textarea
+          value={wish}
+          disabled={busy}
+          placeholder="例：ゆっくりカメラを引いて、夕暮れの街並みを映す"
+          onChange={(e) => setWish(e.target.value)}
+        />
+      </label>
+      <div className="row">
+        <label>
+          <input
+            type="checkbox"
+            checked={cpu}
+            disabled={busy}
+            onChange={(e) => {
+              setCpu(e.target.checked);
+              localStorage.setItem("vlmCpu", String(e.target.checked));
+            }}
+          />
+          CPU のみ
+        </label>
+        <span className="spacer" />
+        {busy ? (
+          <button
+            onClick={() => {
+              cancelled.current = true;
+              void invoke("stop_vlm").catch((e) => setError(String(e)));
+            }}
+          >
+            中止
+          </button>
+        ) : (
+          <button onClick={generate} disabled={!ready || s.locked}>
+            <WandSparkles />
+            候補を生成
+          </button>
+        )}
+      </div>
+      <p role="status" className={error ? "warn" : ""}>
+        {error ||
+          status ||
+          (s.locked
+            ? "動画の処理完了後に使用できます。"
+            : "自動では VRAM 不足時に CPU で再試行します。")}
+      </p>
+      {result && (
+        <>
+          <label>
+            {result.mode} の候補
+            <textarea
+              rows={6}
+              value={result.text}
+              onChange={(e) => setResult({ ...result, text: e.target.value })}
+            />
+          </label>
+          <button
+            disabled={busy || !result.text.trim() || s.mode !== result.mode}
+            onClick={() => s.change("prompt", result.text.trim())}
+          >
+            プロンプト欄に反映
+          </button>
+        </>
+      )}
+    </details>
+  );
+}

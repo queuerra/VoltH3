@@ -38,6 +38,24 @@ export function referenceLabels(
   });
 }
 
+// Include the leading input in the same numbering pass as the reference list.
+export function referenceInfo(
+  lines: string[],
+  input = "",
+  remix = "",
+  soundtracks = "",
+) {
+  const entries = [input, ...lines].map((line) => readRef(line).path);
+  const kinds = entries.map(mediaKind);
+  const videos = kinds.filter((k) => k === "video").length + (remix ? 1 : 0);
+  const offset = Math.max(
+    0,
+    Math.min(videos, Math.floor(Number(soundtracks) || 0)),
+  );
+  const labels = referenceLabels(entries, "", remix, offset);
+  return { entries, kinds, videos, offset, labels };
+}
+
 // Validate the effective JSON (including advanced overrides) in tela's input order.
 export function validateRefs(body: Record<string, unknown>, remix?: string) {
   let videos = remix ? 1 : 0,

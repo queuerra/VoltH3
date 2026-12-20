@@ -725,3 +725,38 @@ footer {
 .soundtracks input {
   width: 65px;
 }
+.assistant {
+  margin-top: 12px;
+}
+.assistant summary svg:nth-child(2) {
+  color: var(--lime);
+  transform: none;
+}
+.assistant p {
+  margin: 0 0 10px;
+}
+.vlm-files {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.vlm-files button {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12px;
+}
+.vlm-files span,
+.vlm-files small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant .row {
+  margin: 10px 0;
+}
+.assistant input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--lime);
+}
