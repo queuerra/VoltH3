@@ -344,6 +344,7 @@ fn main() {
             api,
             export_video,
             files::vlm_files,
+            vlm::vlm_models,
             vlm::generate_prompt,
             vlm::stop_vlm
         ])

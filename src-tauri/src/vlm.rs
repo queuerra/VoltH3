@@ -1,6 +1,6 @@
-//! Short-lived, offline llama.cpp worker. This is independent of the tela server.
+//! Prompt generation via a private llama.cpp worker or a user-specified OpenAI API.
 use crate::{
-    Client, Result, Value, err,
+    Client, Method, Result, Server, Value, endpoint, err,
     files::{self, Files, ModelFiles},
     json,
 };
@@ -18,15 +18,24 @@ use uuid::Uuid;
 
 #[derive(Default)]
 pub struct Worker {
-    child: Mutex<Option<Child>>,
+    task: Mutex<Option<Task>>,
+}
+
+enum Task {
+    Local(Child),
+    Api(tokio::task::AbortHandle),
 }
 
 impl Worker {
     pub fn stop(&self) {
-        if let Ok(mut slot) = self.child.lock() {
-            if let Some(child) = slot.as_mut() {
-                let _ = child.kill();
-                let _ = child.wait();
+        if let Ok(mut slot) = self.task.lock() {
+            match slot.as_mut() {
+                Some(Task::Local(child)) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                Some(Task::Api(request)) => request.abort(),
+                None => {}
             }
         }
     }
@@ -41,7 +50,7 @@ struct Running<'a>(&'a Worker);
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.0.stop();
-        if let Ok(mut slot) = self.0.child.lock() {
+        if let Ok(mut slot) = self.0.task.lock() {
             *slot = None;
         }
     }
@@ -51,7 +60,14 @@ impl Drop for Running<'_> {
 pub struct Input {
     prompt: String,
     images: Vec<String>,
+    #[serde(default)]
     cpu: bool,
+}
+
+#[derive(Deserialize)]
+pub struct PromptApi {
+    server: Server,
+    model: String,
 }
 
 fn chat_body(input: &Input, alias: &str) -> Result<Value> {
@@ -68,7 +84,12 @@ fn chat_body(input: &Input, alias: &str) -> Result<Value> {
         }
         content.push(json!({"type":"image_url","image_url":{"url":image}}));
     }
-    content.push(json!({"type":"text","text":input.prompt}));
+    let content = if content.is_empty() {
+        json!(input.prompt)
+    } else {
+        content.push(json!({"type":"text","text":input.prompt}));
+        Value::Array(content)
+    };
     Ok(
         json!({"model":alias,"messages":[{"role":"user","content":content}],
         "max_tokens":768,"temperature":0.65,"stream":false}),
@@ -162,28 +183,118 @@ fn memory_error(text: &str) -> bool {
     .any(|s| text.contains(s))
 }
 
-async fn infer(
-    exited: impl Fn() -> Result<bool>,
-    base: &str,
-    alias: &str,
-    key: &str,
-    body: Value,
-) -> Result<String> {
-    let client = Client::builder()
+fn client() -> Result<Client> {
+    Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(1))
+        .connect_timeout(Duration::from_secs(5))
         .build()
-        .map_err(err)?;
+        .map_err(err)
+}
+
+fn request(
+    client: &Client,
+    server: &Server,
+    method: Method,
+    route: &str,
+) -> Result<reqwest::RequestBuilder> {
+    let mut url = endpoint(&server.url, "")?;
+    let base = url.path().trim_end_matches('/');
+    let base = base.strip_suffix("/v1").unwrap_or(base);
+    url.set_path(&format!("{base}/v1/{route}"));
+    let mut req = client.request(method, url);
+    if !server.key.is_empty() {
+        req = req.bearer_auth(&server.key);
+    }
+    Ok(req)
+}
+
+async fn api_json(req: reqwest::RequestBuilder) -> Result<Value> {
+    let raw = req.send().await.map_err(|e| {
+        if e.is_timeout() {
+            "プロンプト生成 API がタイムアウトしました。".to_string()
+        } else {
+            format!("プロンプト生成 API に接続できません。URL と起動状態を確認してください。{e}")
+        }
+    })?;
+    let status = raw.status();
+    let data: Value = raw
+        .json()
+        .await
+        .map_err(|_| format!("HTTP {status}: API から有効な JSON が返されませんでした。"))?;
+    let error = &data["error"];
+    if !status.is_success() || !error.is_null() {
+        let message = error["message"]
+            .as_str()
+            .or_else(|| error.as_str())
+            .unwrap_or("API のリクエストに失敗しました。");
+        return Err(format!(
+            "HTTP {status}: {}",
+            message.chars().take(450).collect::<String>()
+        ));
+    }
+    Ok(data)
+}
+
+#[tauri::command]
+pub async fn vlm_models(server: Server) -> Result<Vec<String>> {
+    let req = request(&client()?, &server, Method::GET, "models")?;
+    let response = api_json(req.timeout(Duration::from_secs(15))).await?;
+    let models = response["data"]
+        .as_array()
+        .ok_or("モデル一覧を取得できません。モデル ID を直接入力してください。")?;
+    Ok(models
+        .iter()
+        .filter_map(|m| m["id"].as_str())
+        .filter(|id| !id.trim().is_empty())
+        .map(String::from)
+        .collect())
+}
+
+async fn chat(client: &Client, server: &Server, body: Value) -> Result<String> {
+    let req = request(client, server, Method::POST, "chat/completions")?;
+    let response = api_json(req.json(&body).timeout(Duration::from_secs(300))).await?;
+    response["choices"][0]["message"]["content"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .ok_or_else(|| "モデルから回答がありません。".into())
+}
+
+async fn generate_api(worker: &Worker, api: PromptApi, input: &Input) -> Result<String> {
+    let model = api.model.trim();
+    if model.is_empty() {
+        return Err("モデル ID を指定してください。".into());
+    }
+    let body = chat_body(input, model)?;
+    let task = {
+        let mut slot = worker.task.lock().map_err(err)?;
+        if slot.is_some() {
+            return Err("プロンプトを生成中です。".into());
+        }
+        let task = tokio::spawn(async move { chat(&client()?, &api.server, body).await });
+        *slot = Some(Task::Api(task.abort_handle()));
+        task
+    };
+    let _running = Running(worker);
+    task.await.map_err(err)?
+}
+
+async fn infer(
+    exited: impl Fn() -> Result<bool>,
+    server: &Server,
+    alias: &str,
+    body: Value,
+) -> Result<String> {
+    let client = client()?;
     let ready = async {
         loop {
             if exited()? {
                 return Err("VLM が起動できません。llama.cpp のバージョンとモデル・mmproj の組み合わせを確認してください。".to_string());
             }
             // Verify the random alias before sending any image or prompt to this port.
-            let probe = client
-                .get(format!("{base}/v1/models"))
-                .bearer_auth(key)
+            let probe = request(&client, server, Method::GET, "models")?
                 .timeout(Duration::from_secs(2))
                 .send()
                 .await;
@@ -202,24 +313,7 @@ async fn infer(
     timeout(Duration::from_secs(120), ready)
         .await
         .map_err(|_| "VLM の起動がタイムアウトしました。")??;
-    let raw = client
-        .post(format!("{base}/v1/chat/completions"))
-        .bearer_auth(key)
-        .json(&body)
-        .timeout(Duration::from_secs(300))
-        .send()
-        .await
-        .map_err(err)?;
-    let response: Value = raw.json().await.map_err(err)?;
-    if let Some(message) = response["error"]["message"].as_str() {
-        return Err(message.chars().take(450).collect());
-    }
-    response["choices"][0]["message"]["content"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .ok_or_else(|| "VLM から回答がありません。".into())
+    chat(&client, server, body).await
 }
 
 #[tauri::command]
@@ -227,7 +321,11 @@ pub async fn generate_prompt(
     files: State<'_, Files>,
     worker: State<'_, Worker>,
     input: Input,
+    api: Option<PromptApi>,
 ) -> Result<String> {
+    if let Some(api) = api {
+        return generate_api(&worker, api, &input).await;
+    }
     let files = files.model_files()?;
     files::validate("runtime", &files.runtime)?;
     files::validate("model", &files.model)?;
@@ -241,7 +339,7 @@ pub async fn generate_prompt(
         .map_err(err)?
         .port();
     let stderr = {
-        let mut slot = worker.child.lock().map_err(err)?;
+        let mut slot = worker.task.lock().map_err(err)?;
         if slot.is_some() {
             return Err("VLM は実行中です。".into());
         }
@@ -249,7 +347,7 @@ pub async fn generate_prompt(
             .spawn()
             .map_err(|e| format!("llama-server.exe を起動できません: {e}"))?;
         let stderr = child.stderr.take().unwrap();
-        *slot = Some(child);
+        *slot = Some(Task::Local(child));
         stderr
     };
     let running = Running(&worker);
@@ -266,13 +364,17 @@ pub async fn generate_prompt(
     });
     let result = infer(
         || {
-            let mut slot = worker.child.lock().map_err(err)?;
-            let child = slot.as_mut().ok_or("VLM は終了しています。")?;
+            let mut slot = worker.task.lock().map_err(err)?;
+            let Some(Task::Local(child)) = slot.as_mut() else {
+                return Err("VLM は終了しています。".into());
+            };
             Ok(child.try_wait().map_err(err)?.is_some())
         },
-        &format!("http://127.0.0.1:{port}"),
+        &Server {
+            url: format!("http://127.0.0.1:{port}"),
+            key,
+        },
         &alias,
-        &key,
         body,
     )
     .await;
@@ -341,6 +443,130 @@ mod tests {
         assert_eq!(content[2]["text"], "fly");
     }
 
+    fn read_request(stream: &mut std::net::TcpStream) -> (String, Value) {
+        let mut reader = BufReader::new(stream);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert_ne!(reader.read_line(&mut headers).unwrap(), 0);
+        }
+        let headers = headers.to_lowercase();
+        let body = if let Some(length) = headers
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length: "))
+        {
+            let mut bytes = vec![0; length.parse().unwrap()];
+            reader.read_exact(&mut bytes).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        } else {
+            Value::Null
+        };
+        (headers, body)
+    }
+
+    fn respond(stream: &mut std::net::TcpStream, status: &str, data: Value) {
+        let body = data.to_string();
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn external_models_and_chat_use_selected_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/proxy/v1/", listener.local_addr().unwrap());
+        let stub = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (headers, _) = read_request(&mut stream);
+            assert!(headers.starts_with("get /proxy/v1/models "));
+            assert!(!headers.contains("authorization:"));
+            respond(
+                &mut stream,
+                "200 OK",
+                json!({"data":[{"id":"small:latest"},{"id":"large"}]}),
+            );
+            let (mut stream, _) = listener.accept().unwrap();
+            let (headers, body) = read_request(&mut stream);
+            assert!(headers.starts_with("post /proxy/v1/chat/completions "));
+            assert!(headers.contains("authorization: bearer secret"));
+            assert_eq!(body["model"], "small:latest");
+            assert_eq!(body["stream"], false);
+            assert_eq!(body["messages"], json!([{"role":"user", "content":"fly"}]));
+            respond(
+                &mut stream,
+                "200 OK",
+                json!({"choices":[{"message":{"content":"  over the sea  "}}]}),
+            );
+        });
+        tauri::async_runtime::block_on(async {
+            let models = vlm_models(Server {
+                url: url.clone(),
+                key: String::new(),
+            })
+            .await
+            .unwrap();
+            assert_eq!(models, ["small:latest", "large"]);
+            let api = PromptApi {
+                server: Server {
+                    url,
+                    key: "secret".into(),
+                },
+                model: models[0].clone(),
+            };
+            let input = serde_json::from_value(json!({"prompt":"fly", "images":[]})).unwrap();
+            let worker = Worker::default();
+            assert_eq!(
+                generate_api(&worker, api, &input).await.unwrap(),
+                "over the sea"
+            );
+            assert!(worker.task.lock().unwrap().is_none());
+        });
+        stub.join().unwrap();
+    }
+
+    #[test]
+    fn external_errors_and_cancellation_release_worker() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let worker = std::sync::Arc::new(Worker::default());
+        let cancel = worker.clone();
+        let stub = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (headers, _) = read_request(&mut stream);
+            assert!(headers.starts_with("post /v1/chat/completions "));
+            respond(
+                &mut stream,
+                "404 Not Found",
+                json!({"error":{"message":"missing model"}}),
+            );
+            let (mut stream, _) = listener.accept().unwrap();
+            read_request(&mut stream);
+            cancel.stop();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        });
+        tauri::async_runtime::block_on(async {
+            let api = || PromptApi {
+                server: Server {
+                    url: url.clone(),
+                    key: String::new(),
+                },
+                model: "example".into(),
+            };
+            let input = serde_json::from_value(json!({"prompt":"fly", "images":[]})).unwrap();
+            let e = generate_api(&worker, api(), &input).await.unwrap_err();
+            assert!(e.contains("404") && e.contains("missing model"));
+            assert!(generate_api(&worker, api(), &input).await.is_err());
+            assert!(worker.task.lock().unwrap().is_none());
+        });
+        stub.join().unwrap();
+    }
+
     #[test]
     fn verify_instance_before_sending_prompt() {
         for alias in ["other", "local"] {
@@ -356,30 +582,19 @@ mod tests {
                 }
                 for (path, result) in responses {
                     let (mut stream, _) = listener.accept().unwrap();
-                    let mut data = [0; 4096];
-                    let n = stream.read(&mut data).unwrap();
-                    let headers = String::from_utf8_lossy(&data[..n]);
-                    assert!(headers.starts_with(path));
-                    assert!(
-                        headers
-                            .to_lowercase()
-                            .contains("authorization: bearer private")
-                    );
-                    let body = result.to_string();
-                    write!(
-                        stream,
-                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
-                        body.len(),
-                        body
-                    )
-                    .unwrap();
+                    let (headers, _) = read_request(&mut stream);
+                    assert!(headers.starts_with(&path.to_lowercase()));
+                    assert!(headers.contains("authorization: bearer private"));
+                    respond(&mut stream, "200 OK", result);
                 }
             });
             let response = tauri::async_runtime::block_on(infer(
                 || Ok(false),
-                &base,
+                &Server {
+                    url: base,
+                    key: "private".into(),
+                },
                 "local",
-                "private",
                 json!({}),
             ));
             if alias == "local" {

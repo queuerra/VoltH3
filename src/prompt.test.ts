@@ -80,3 +80,25 @@ test("Retry only GPU memory failures once, never retry explicit CPU or other err
   );
   assert.deepEqual(calls, [false, true, true, false]);
 });
+
+test("Text-only requests omit thumbnails and image claims but retain reference tags", () => {
+  const { prompt, pictures, omitted } = promptInput(
+    {
+      mode: "Ref2VA",
+      "first-frame": "@start.jpg",
+      refs: "@secret.png\n@motion.mp4",
+      prompt: "A white flower",
+    },
+    "slow zoom",
+    false,
+  );
+  assert.deepEqual(pictures, []);
+  assert.equal(omitted, 2);
+  assert.doesNotMatch(
+    prompt,
+    /Attached images|start.jpg|secret.png|motion.mp4/,
+  );
+  assert.match(prompt, /<Picture 1>, <Video 1>/);
+  assert.match(prompt, /A white flower/);
+  assert.match(prompt, /slow zoom/);
+});

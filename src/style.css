@@ -657,11 +657,13 @@ footer {
 .modes {
   margin-bottom: 16px;
 }
-.modes button {
+.modes button,
+.prompt-sources button {
   flex: 1;
   font-size: 12px;
 }
-.modes button[aria-pressed="true"] {
+.modes button[aria-pressed="true"],
+.prompt-sources button[aria-pressed="true"] {
   color: var(--lime);
   border-color: #637b48;
   background: #222c20;
@@ -755,7 +757,17 @@ footer {
 .assistant .row {
   margin: 10px 0;
 }
-.assistant input {
+.assistant .prompt-model {
+  align-items: flex-end;
+}
+.prompt-model label {
+  margin-bottom: 0;
+  min-width: 0;
+}
+.prompt-model button {
+  height: 37px;
+}
+.assistant input[type="checkbox"] {
   width: 16px;
   height: 16px;
   accent-color: var(--lime);

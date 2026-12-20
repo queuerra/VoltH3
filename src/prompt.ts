@@ -20,7 +20,7 @@ overall_soundscape:
 non_diegetic_music:
 N/A`;
 
-export function promptInput(v: Values, wish: string) {
+export function promptInput(v: Values, wish: string, includeImages = true) {
   const mode = modeOf(v);
   const pictures: { path: string; role: string }[] = [];
   function add(value: string, role: string) {
@@ -44,7 +44,7 @@ export function promptInput(v: Values, wish: string) {
       add(entries[i], tag);
     });
   }
-  const attached = pictures.slice(0, 4);
+  const attached = includeImages ? pictures.slice(0, 4) : [];
   const count = roundedFrames(v);
   const prompt = [
     `Write a single English MiniMax H3 ${mode} video prompt. Output only the finished prompt, no commentary or Markdown. Follow the user's creative intent; keep quoted dialogue in its original language.`,
