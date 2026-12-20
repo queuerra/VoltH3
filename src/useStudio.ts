@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { api, type Server, type Job, type Health } from "./api";
 import { type Model, request } from "./request";
 import { initial, type Values } from "./parameters";
+import {
+  checkpointMode,
+  defaults,
+  matchingModel,
+  modeOf,
+  selectWorkflow,
+  type Mode,
+} from "./workflow";
 export type RecordItem = {
   id: string;
   url: string;
@@ -30,6 +38,8 @@ export function useStudio() {
   const [url, setUrl] = useSaved("server", "http://127.0.0.1:8765");
   const [key, setKey] = useState("");
   const [v, setV] = useSaved<Values>("config", initial);
+  const [other, setOther] = useSaved<Values | null>("alternateConfig", null);
+  const mode = modeOf(v);
   const [launch, setLaunch] = useSaved<Values>("startup", {});
   const [history, setHistory] = useSaved<RecordItem[]>("history", []);
   const [active, setActive] = useSaved<RecordItem | null>("job", null);
@@ -68,6 +78,12 @@ export function useStudio() {
           if (!Array.isArray(list.data))
             throw Error("モデル一覧を取得できません");
           setModels(list.data);
+          const active = list.data.find((m) => m.source === "active");
+          if (active && checkpointMode(active.id) === "Ref2VA") {
+            setV((prev) =>
+              prev === initial ? defaults("Ref2VA", active.id) : prev,
+            );
+          }
           loaded = true;
         }
         if (!h.ready) loaded = false;
@@ -88,7 +104,24 @@ export function useStudio() {
   }, [url, key, refresh]);
   const ready = !!health?.ready && !failure;
   const locked = !!active || posting;
+  function restore(next: Values) {
+    if (modeOf(next) !== mode) setOther(v);
+    setV(next);
+    setLaunch((old) => ({ ...old, checkpoint: next.model || "" }));
+  }
+  function switchMode(target: Mode) {
+    if (target === mode) return;
+    const model =
+      other && modeOf(other) === target
+        ? other.model
+        : matchingModel(target, models);
+    restore(selectWorkflow(v, other, target, model || ""));
+  }
   function change(k: string, x: string) {
+    if (k === "model") {
+      restore(selectWorkflow(v, other, checkpointMode(x) ?? mode, x));
+      return;
+    }
     setV((prev) => {
       const next = { ...prev, [k]: x };
       if (x) {
@@ -104,7 +137,6 @@ export function useStudio() {
       }
       return next;
     });
-    if (k === "model") setLaunch((old) => ({ ...old, checkpoint: x }));
   }
   async function generate() {
     if (locked || !ready) return;
@@ -189,6 +221,9 @@ export function useStudio() {
   }
   return {
     v,
+    mode,
+    switchMode,
+    restore,
     change,
     setV,
     launch,

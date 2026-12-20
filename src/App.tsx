@@ -1,5 +1,6 @@
+import { ReferenceInputs } from "./ReferenceInputs";
 import { GenerationTime } from "./GenerationTime";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -21,12 +22,11 @@ import { useStudio } from "./useStudio";
 import { frames } from "./parameters";
 import { asset, pick, exportVideo } from "./api";
 import { basename } from "./request";
-function Inputs({ s }: Props) {
+function Keyframes({ s }: Props) {
   const { v, change } = s;
   const [first, last] = frames.map((f) => v[f.key] || "");
-  const [neg, setNeg] = useState(false);
   return (
-    <section className="inputs">
+    <>
       <h3>
         <Clapperboard />
         キーフレーム <small>任意</small>
@@ -86,16 +86,80 @@ function Inputs({ s }: Props) {
           );
         })}
       </div>
+    </>
+  );
+}
+const template = `subject_definitions:
+<Subject 1>:
+
+summary:
+[reference generation]
+
+retention_analysis:
+<Subject 1> (throughout [Shot 1]):
+
+detailed_description:
+[Shot 1]
+
+overall_soundscape:
+
+non_diegetic_music:
+N/A`;
+function Inputs(props: Props) {
+  const { s } = props;
+  const { v, change } = s;
+  const [neg, setNeg] = useState(false);
+  const prompt = useRef<HTMLTextAreaElement>(null);
+  const ref = s.mode === "Ref2VA";
+  const insert = (text: string) => {
+    const el = prompt.current!;
+    const start = el.selectionStart;
+    change(
+      "prompt",
+      el.value.slice(0, start) + text + el.value.slice(el.selectionEnd),
+    );
+    el.focus();
+    requestAnimationFrame(() =>
+      el.setSelectionRange(start + text.length, start + text.length),
+    );
+  };
+  return (
+    <section className="inputs">
+      {ref ? (
+        <>
+          <ReferenceInputs s={s} insert={insert} />
+          <details>
+            <summary>
+              <ChevronDown />
+              開始・終了フレームも指定{" "}
+              {frames.some((f) => v[f.key]) && "（指定あり）"}
+            </summary>
+            <Keyframes {...props} />
+          </details>
+        </>
+      ) : (
+        <Keyframes {...props} />
+      )}
       <h3>
         <TextCursorInput />
         プロンプト
         <span className="spacer" />
+        {ref && !v.prompt && (
+          <button className="plain" onClick={() => insert(template)}>
+            6項目のひな形
+          </button>
+        )}
         <small>{v.prompt?.length || 0} 文字</small>
       </h3>
       <textarea
-        className="prompt"
+        ref={prompt}
+        className={ref ? "prompt ref-prompt" : "prompt"}
         aria-label="プロンプト"
-        placeholder="被写体の動き、カメラワーク、環境音などを入力…"
+        placeholder={
+          ref
+            ? "例: The subject in <Picture 1> follows the motion of <Video 1>…"
+            : "被写体の動き、カメラワーク、環境音などを入力…"
+        }
         value={v.prompt || ""}
         onChange={(e) => change("prompt", e.target.value)}
       />
@@ -164,7 +228,7 @@ function Preview({ s, open }: Props) {
             PREVIEW
           </div>
           <span>
-            MiniMax H3 <i /> FL2VA
+            MiniMax H3 <i /> {s.mode}
           </span>
         </div>
       )}
@@ -233,7 +297,7 @@ export function App() {
         <div className="workspace scroll">
           <div className="top">
             <h1>Video Studio</h1>
-            <span className="tag">FL2VA</span>
+            <span className="tag">{s.mode}</span>
             <span className="spacer" />
             {!s.locked && (
               <GenerationTime seconds={s.selected?.elapsedSeconds} />

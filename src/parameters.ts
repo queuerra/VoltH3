@@ -104,7 +104,7 @@ export const groups = [
     n("keyframe-until", "固定の終了 σ"),
     n("guide-megapixels", "動画参照 MP"),
     n("sheet-megapixels", "画像参照 MP"),
-    f("ref-tokens", "参照トークン", "full / codec"),
+    choose("ref-tokens", "参照トークン", "full codec pcrg", true),
     media("ref-mask", "参照マスク"),
     flag("ref-vlm-drop", "VLM 枝刈り"),
     choose("ref-cache", "参照キャッシュ", "off auto dna", true),

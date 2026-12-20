@@ -25,3 +25,5 @@ export function api<T>(
 export const pick = (kind: string) => invoke<string | null>("pick", { kind });
 export const exportVideo = (id: string) => invoke("export_video", { id });
 export const asset = (path: string) => convertFileSrc(path);
+export const pickRefs = (kind: string) =>
+  invoke<string[]>("pick_refs", { kind });

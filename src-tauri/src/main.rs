@@ -45,6 +45,44 @@ fn media_type(path: &Path) -> Option<&'static str> {
     })
 }
 
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
+const VIDEO_EXTS: &[&str] = &["mp4", "mov", "webm"];
+const AUDIO_EXTS: &[&str] = &["wav", "mp3", "flac", "ogg"];
+
+#[tauri::command]
+async fn pick_refs(
+    app: AppHandle,
+    state: State<'_, Backend>,
+    kind: String,
+) -> Result<Vec<PathBuf>> {
+    let extensions = match kind.as_str() {
+        "image" => IMAGE_EXTS,
+        "video" => VIDEO_EXTS,
+        "audio" => AUDIO_EXTS,
+        _ => return Err("参照の種類が不正です".into()),
+    };
+    let files = rfd::AsyncFileDialog::new()
+        .add_filter(&kind, extensions)
+        .pick_files()
+        .await
+        .unwrap_or_default();
+    let mut paths = Vec::new();
+    for file in files {
+        let path = file.path();
+        if !media_type(path).is_some_and(|mime| mime.split('/').next() == Some(kind.as_str())) {
+            return Err("選択した素材の種類が一致しません".into());
+        }
+        app.asset_protocol_scope().allow_file(path).map_err(err)?;
+        paths.push(path.to_owned());
+    }
+    state
+        .selected
+        .lock()
+        .map_err(err)?
+        .extend(paths.iter().cloned());
+    Ok(paths)
+}
+
 #[tauri::command]
 async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result<Option<PathBuf>> {
     let dialog = rfd::AsyncFileDialog::new();
@@ -57,31 +95,12 @@ async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result
                 .await
         }
         "file" => dialog.pick_file().await,
-        "image" => {
-            dialog
-                .add_filter("Image", &["png", "jpg", "jpeg", "webp", "bmp"])
-                .pick_file()
-                .await
-        }
+        "image" => dialog.add_filter("Image", IMAGE_EXTS).pick_file().await,
         "media" => {
             dialog
                 .add_filter(
                     "Media",
-                    &[
-                        "png",
-                        "jpg",
-                        "jpeg",
-                        "webp",
-                        "bmp",
-                        "mp4",
-                        "mov",
-                        "webm",
-                        "wav",
-                        "mp3",
-                        "flac",
-                        "ogg",
-                        "safetensors",
-                    ],
+                    &[IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, &["safetensors"]].concat(),
                 )
                 .pick_file()
                 .await
@@ -92,7 +111,7 @@ async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result
     let path = file.path().to_owned();
     if kind == "media" || kind == "image" {
         let mime = media_type(&path).ok_or("非対応のファイル形式です")?;
-        if mime.starts_with("image/") {
+        if !mime.starts_with("application/") {
             app.asset_protocol_scope().allow_file(&path).map_err(err)?;
         }
         state.selected.lock().map_err(err)?.insert(path.clone());
@@ -303,7 +322,7 @@ fn main() {
             client,
             selected: Mutex::default(),
         })
-        .invoke_handler(tauri::generate_handler![pick, api, export_video])
+        .invoke_handler(tauri::generate_handler![pick, pick_refs, api, export_video])
         .run(tauri::generate_context!())
         .expect("Volth3");
 }
@@ -324,6 +343,38 @@ mod tests {
         let value: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(value["first-frame"], "data:image/png;base64,YWJjZGU=");
         assert_eq!(value["refs"][0]["data"], value["first-frame"]);
+    }
+    #[test]
+    fn mixed_reference_uploads_preserve_order_and_modifiers() {
+        let root = std::env::temp_dir().join(format!("volth-refs-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let paths = ["sheet.JPG", "guide.mp4", "voice.wav"].map(|name| root.join(name));
+        for path in &paths {
+            std::fs::write(path, b"abc").unwrap();
+        }
+        let data = json!({"refs":[
+            {"data":{"$upload":paths[0]},"prompt_only":true,"window":"0..1"},
+            {"data":{"$upload":paths[1]},"size":"0.23mp"},
+            {"data":{"$upload":paths[2]}}
+        ]});
+        let mut allowed = HashSet::from([paths[0].clone(), paths[1].clone()]);
+        assert!(encode_body(&data, &allowed, &mut vec![]).is_err());
+        allowed.insert(paths[2].clone());
+        let mut bytes = vec![];
+        encode_body(&data, &allowed, &mut bytes).unwrap();
+        for path in paths {
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(root).unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body,
+            json!({"refs":[
+                {"data":"data:image/jpeg;base64,YWJj","prompt_only":true,"window":"0..1"},
+                {"data":"data:video/mp4;base64,YWJj","size":"0.23mp"},
+                {"data":"data:audio/wav;base64,YWJj"}
+            ]})
+        );
     }
     #[test]
     fn restricted_routes() {

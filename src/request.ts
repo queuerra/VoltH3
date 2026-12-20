@@ -1,3 +1,4 @@
+import { readRef, validateRefs } from "./references";
 import { allFields, launchGroups, type Values } from "./parameters";
 export const lines = (v = "") =>
   v
@@ -34,12 +35,14 @@ function asMedia(value: string) {
   return { $upload: path, suffix };
 }
 function reference(value: string) {
-  const [path, size, window, mode] = value.split("|");
+  const { path, size, window, promptOnly, invalid } = readRef(value);
+  if (!path || path === "@" || invalid)
+    throw Error("参照は @パス|サイズ|窓|prompt の形式で指定してください。");
   return {
     data: asMedia(path),
     size: size || undefined,
     window: window || undefined,
-    prompt_only: mode === "prompt" || undefined,
+    prompt_only: promptOnly || undefined,
   };
 }
 const notRequest = new Set(["remix", "extra"]);
@@ -101,6 +104,7 @@ export function request(v: Values, models: Model[]) {
     body.options.some((s) => !/^[-\w]+=/.test(s))
   )
     throw Error("options は1行に1つ key=value で指定してください。");
+  validateRefs(body, v.remix);
   return body;
 }
 const quote = (v: string) => `'${v.replaceAll("'", "''")}'`;

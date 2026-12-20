@@ -17,15 +17,8 @@ import {
 import { api, exportVideo } from "./api";
 import { Sections, Control } from "./Fields";
 import { type Studio } from "./useStudio";
-import {
-  base,
-  basics,
-  groups,
-  initial,
-  launchGroups,
-  modelField,
-  turbo,
-} from "./parameters";
+import { basics, groups, launchGroups, modelField } from "./parameters";
+import { defaults, modeOf, presets, presetFor } from "./workflow";
 import { basename, command, payload, request, roundedFrames } from "./request";
 export type Props = { s: Studio; open: (page: string) => void };
 function display(fn: () => string) {
@@ -83,6 +76,17 @@ export function Settings({ s, open }: Props) {
         </button>
       </div>
       <div className="params scroll">
+        <div className="modes row" role="group" aria-label="生成モード">
+          {(["FL2VA", "Ref2VA"] as const).map((mode) => (
+            <button
+              key={mode}
+              aria-pressed={s.mode === mode}
+              onClick={() => s.switchMode(mode)}
+            >
+              {mode} · {mode === "FL2VA" ? "開始・終了" : "参照素材"}
+            </button>
+          ))}
+        </div>
         <Control field={modelField} {...bind} />
         <div className="row models">
           <select
@@ -110,19 +114,33 @@ export function Settings({ s, open }: Props) {
             パス設定
           </button>
         </p>
+        {!current && (
+          <p className="warn">
+            サーバー既定のモデルが {s.mode} か確認してください。
+          </p>
+        )}
         <div className="presets row">
-          <button onClick={() => s.setV({ ...s.v, ...base })}>
-            Base · 25 steps
-          </button>
-          <button onClick={() => s.setV({ ...s.v, ...turbo })}>
-            <Zap />
-            Turbo · 8 steps
-          </button>
+          {Object.entries(presets[s.mode]).map(([name, preset]) => (
+            <button
+              key={name}
+              title={preset.lora}
+              onClick={() => s.setV({ ...s.v, ...presetFor(preset, current) })}
+            >
+              {name !== "Base" && <Zap />}
+              {name} · {preset.steps}
+            </button>
+          ))}
         </div>
-        {s.v.lora === turbo.lora && (
+        {s.v.lora && s.v.lora !== "none" && (
           <p>
-            LightX2V LoRA が必要です。INT4 は :fold を :branch
-            に変更してください。
+            指定の LoRA が必要です。INT4 / NVFP4 では :branch
+            を使用してください。
+          </p>
+        )}
+        {s.mode === "Ref2VA" && (
+          <p>
+            長さを空欄にすると先頭動画に合わせます。音声は既定で単一の音源を再利用、複数なら生成。無音動画は
+            generate（生成）か none（無音）を指定してください。
           </p>
         )}
         {s.v.knots && (
@@ -140,7 +158,7 @@ export function Settings({ s, open }: Props) {
           {count
             ? `${count} フレーム · 約 ${(count / 24).toFixed(2)} 秒`
             : "長さ自動"}
-          　/　17k + 5 に切り上げ
+          {count ? "　/　17k + 5 に切り上げ" : ""}
         </p>
         <Sections groups={groups} {...bind} />
       </div>
@@ -293,7 +311,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
               <p>モデル以外の生成設定と入力素材をリセットします。</p>
               <button
                 onClick={() => {
-                  s.setV({ ...initial, model: s.v.model });
+                  s.setV(defaults(s.mode, s.v.model));
                   close();
                 }}
               >
@@ -336,6 +354,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                 <div className="entry" key={item.id}>
                   <h3>
                     <History />
+                    <span className="tag">{modeOf(item.config)}</span>
                     {new Date(item.date).toLocaleString()}
                     <GenerationTime seconds={item.elapsedSeconds} />
                   </h3>
@@ -352,11 +371,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                     </button>
                     <button
                       onClick={() => {
-                        s.setV(item.config);
-                        s.setLaunch({
-                          ...s.launch,
-                          checkpoint: item.config.model || "",
-                        });
+                        s.restore(item.config);
                         close();
                       }}
                     >
