@@ -11,6 +11,14 @@ MiniMax H3 FL2VA / Ref2VA 用の Windows デスクトップクライアント。
 5. 生成設定でモデルとモードを確認し、素材とプロンプトを指定します。まずは Base、0.5mp、22 または 73 フレーム程度から。**FL2VA** では開始・終了画像は任意で、ループは開始画像を終了にも指定します。**Ref2VA** は下記の手順で画像・動画・音声を組み合わせます。
 6. 「動画を生成」。進捗は約1秒おきに確認します。完了後は自動保存し、アプリ内で再生できます。「別名で保存」でコピーも可能です。
 
+### Windows で tela を起動するスクリプト
+
+下記の配置なら、手順 2・3 の代わりに [launch-tela.cmd](launch-tela.cmd) をダブルクリックします。FL2VA をオフラインで読み込み、`http://127.0.0.1:8765` で待ち受けます。起動したウィンドウは使用中は開いたままにし、終了するときは `Ctrl+C` を押してください。
+
+- 実行ファイルはスクリプトから見て `..\tela\build\tela.exe`、次に PATH の順で探します。別の場所を使う場合は環境変数 `TELA_EXE` にフルパスを指定します。
+- モデルは `%USERPROFILE%\MiniMax-H3\models`、次に `%USERPROFILE%\.tela\models` を検索します。環境変数 `TELA_MODELS` と `COMFYUI_MODELS` でそれぞれ変更できます。
+- 標準のチェックポイントは `minimax_h3_fl2va_pruned_int8_convrot.safetensors` です。変更する場合は環境変数 `TELA_CHECKPOINT` にファイル名またはフルパスを指定します。
+
 ### モデル配置の例
 
 ```text
