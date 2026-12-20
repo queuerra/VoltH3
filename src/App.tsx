@@ -1,3 +1,4 @@
+import appIcon from "../src-tauri/icons/icon.png";
 import { PromptAssistant } from "./PromptAssistant";
 import { refTemplate } from "./prompt";
 import { ReferenceInputs } from "./ReferenceInputs";
@@ -253,12 +254,7 @@ export function App() {
     <>
       <header>
         <div className="brand">
-          <svg width="32" height="26" viewBox="25 50 210 160">
-            <path
-              fill="currentColor"
-              d="M30 58h44l42 88 42-88h46l-70 142H98z M189 148l-26 52h42l25-52z"
-            />
-          </svg>
+          <img src={appIcon} width="36" height="36" alt="" />
           Volth3
         </div>
         <nav>

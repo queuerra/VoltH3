@@ -177,9 +177,6 @@ header {
   font-weight: 700;
   gap: 6px;
 }
-.brand svg {
-  color: var(--lime);
-}
 nav {
   height: 100%;
   margin-left: 26px;
