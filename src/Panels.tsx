@@ -45,7 +45,7 @@ function CopyText({ text }: { text: string }) {
         }}
       >
         {copied ? <Check /> : <Copy />}
-        {copied ? "コピー済み" : "コピー"}
+        {copied ? "Copied" : "Copy"}
       </button>
     </div>
   );
@@ -63,20 +63,20 @@ export function Settings({ s, open }: Props) {
     <aside>
       <div className="bar">
         <SlidersHorizontal />
-        <h2>生成設定</h2>
+        <h2>Generation settings</h2>
         <button className="plain" onClick={() => open("request")}>
           JSON
         </button>
         <button
           className="plain"
-          title="生成設定をリセット"
+          title="Reset generation settings"
           onClick={() => open("reset")}
         >
           <RotateCcw />
         </button>
       </div>
       <div className="params scroll">
-        <div className="modes row" role="group" aria-label="生成モード">
+        <div className="modes row" role="group" aria-label="Generation mode">
           {(["FL2VA", "Ref2VA"] as const).map((mode) => (
             <button
               key={mode}
@@ -90,33 +90,33 @@ export function Settings({ s, open }: Props) {
         <Control field={modelField} {...bind} />
         <div className="row models">
           <select
-            aria-label="サーバーのモデル一覧"
+            aria-label="Server models"
             value={list.find((m) => isActive(m.id))?.id || ""}
             onChange={(e) => s.change("model", e.target.value)}
           >
             <option value="">
-              {s.ready ? "サーバーのモデルを選択" : "未接続・モデル一覧なし"}
+              {s.ready ? "Select a server model" : "Connect to load models"}
             </option>
             {list.map((m) => (
               <option key={m.id}>{m.id}</option>
             ))}
           </select>
-          <button title="一覧を再取得" onClick={() => s.connect(s.server)}>
+          <button title="Refresh models" onClick={() => s.connect(s.server)}>
             <RefreshCw />
           </button>
         </div>
         {current && s.ready && !list.some((m) => isActive(m.id)) && (
-          <p className="warn">サーバーに同名モデルがありません。</p>
+          <p className="warn">No matching model on the server.</p>
         )}
         <p>
-          選択したモデルのファイル名だけを送信します。
+          Only the model filename is sent.{" "}
           <button className="link" onClick={() => open("server")}>
-            パス設定
+            Model paths
           </button>
         </p>
         {!current && (
           <p className="warn">
-            サーバー既定のモデルが {s.mode} か確認してください。
+            Check that the server default supports {s.mode}.
           </p>
         )}
         <div className="presets row">
@@ -133,19 +133,21 @@ export function Settings({ s, open }: Props) {
         </div>
         {s.v.lora && s.v.lora !== "none" && (
           <p>
-            指定の LoRA が必要です。INT4 / NVFP4 では :branch
-            を使用してください。
+            This preset requires the specified LoRA. Use :branch for INT4 or
+            NVFP4.
           </p>
         )}
         {s.mode === "Ref2VA" && (
           <p>
-            長さを空欄にすると先頭動画に合わせます。音声は既定で単一の音源を再利用、複数なら生成。無音動画は
-            generate（生成）か none（無音）を指定してください。
+            Leave duration blank to match the first video. By default, a single
+            audio source is reused and multiple sources generate new audio. For
+            silent videos, choose generate or none.
           </p>
         )}
         {s.v.knots && (
           <p>
-            シグマ列を優先します。ステップ数を変更するとシグマ列を解除します。
+            The sigma schedule takes priority. Changing Steps clears the
+            schedule.
           </p>
         )}
         <div className="grid">
@@ -154,11 +156,11 @@ export function Settings({ s, open }: Props) {
           ))}
         </div>
         <p>
-          24 fps　/　
+          24 fps ·{" "}
           {count
-            ? `${count} フレーム · 約 ${(count / 24).toFixed(2)} 秒`
-            : "長さ自動"}
-          {count ? "　/　17k + 5 に切り上げ" : ""}
+            ? `${count} frames · ${(count / 24).toFixed(2)} s`
+            : "Auto duration"}
+          {count ? " · Rounded up to 17k + 5" : ""}
         </p>
         <Sections groups={groups} {...bind} />
       </div>
@@ -170,12 +172,12 @@ export function Settings({ s, open }: Props) {
         >
           <Zap />
           {s.prompting
-            ? "プロンプト生成中"
+            ? "Generating prompt"
             : s.locked
-              ? "処理中"
+              ? "Processing"
               : s.ready
-                ? "動画を生成"
-                : "tela に接続"}
+                ? "Generate video"
+                : "Connect to tela"}
           <ArrowRight />
         </button>
       </footer>
@@ -189,14 +191,14 @@ export function Connection({ s }: Props) {
     <>
       <h3>
         <Server />
-        外部サーバー
+        External server
       </h3>
       <p>
-        起動済みの tela serve
-        に接続します。モデルの取得やサーバーの起動は行いません。
+        Connect to a running tela server. Start the server and download models
+        separately.
       </p>
       <label>
-        API ベース URL
+        API base URL
         <input
           type="url"
           disabled={!!s.active}
@@ -205,7 +207,7 @@ export function Connection({ s }: Props) {
         />
       </label>
       <label>
-        API キー（任意・保存しません）
+        API key (optional, never saved)
         <input
           type="password"
           autoComplete="off"
@@ -221,37 +223,36 @@ export function Connection({ s }: Props) {
             show("");
           }}
         >
-          接続を確認
+          Test connection
         </button>
         <button
           disabled={!s.ready || s.locked}
           onClick={() =>
             api(s.server, "free")
-              .then(() => show("VRAM を解放しました"))
+              .then(() => show("VRAM released"))
               .catch((e) => show(String(e)))
           }
         >
-          VRAM を解放
+          Free VRAM
         </button>
       </div>
       <p className={s.failure ? "warn" : ""}>
         {info ||
           s.failure ||
           (s.ready
-            ? `接続済み · tela ${s.health?.version} · ${s.health?.gpu} · モデル ${s.models.length} 件`
+            ? `Connected · tela ${s.health?.version} · ${s.health?.gpu} · Models: ${s.models.length}`
             : s.health
-              ? "モデル読込中"
-              : "接続を確認中…")}
+              ? "Loading model"
+              : "Checking connection…")}
       </p>
       <h3>
         <MonitorCog />
-        外部起動用の設定
+        External launch settings
       </h3>
       <p>
-        HTTP ではモデルの絶対パス、VAE、量子化、VRAM
-        上限は変更できません。ダウンロード済みのファイルを指定し、下のコマンドを別の
-        PowerShell
-        で実行してください。既に起動済みの場合は必要に応じて手動で再起動します。
+        Model paths, VAE, quantization and VRAM limits are set at startup.
+        Select your downloaded files and run the command below in a separate
+        PowerShell window. Restart tela to apply changes.
       </p>
       <Sections
         groups={launchGroups}
@@ -269,11 +270,11 @@ export function Connection({ s }: Props) {
   );
 }
 const titles: Record<string, string> = {
-  server: "接続とモデル",
-  history: "生成履歴",
-  request: "送信内容",
-  reset: "設定のリセット",
-  cancel: "ジョブを中止",
+  server: "Connection and models",
+  history: "Generation history",
+  request: "Request preview",
+  reset: "Reset settings",
+  cancel: "Cancel job",
 };
 export function Modal({ s, open, page }: Props & { page: string }) {
   if (!page) return null;
@@ -288,7 +289,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
       <section role="dialog" aria-modal className="modal">
         <div className="bar">
           <h2>{titles[page]}</h2>
-          <button onClick={close} title="閉じる">
+          <button onClick={close} title="Close">
             <X />
           </button>
         </div>
@@ -299,7 +300,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
               <p>
                 POST{" "}
                 {s.v.remix ? `/v1/videos/${s.v.remix}/remix` : "/v1/videos"} ·
-                $upload は送信時にデータ URI に置き換わります。
+                VoltH3 replaces each $upload with a data URI before sending.
               </p>
               <CopyText
                 text={display(() =>
@@ -314,21 +315,25 @@ export function Modal({ s, open, page }: Props & { page: string }) {
           )}
           {page === "reset" && (
             <>
-              <p>モデル以外の生成設定と入力素材をリセットします。</p>
+              <p>
+                This clears the inputs and resets all generation settings except
+                the model.
+              </p>
               <button
                 onClick={() => {
                   s.setV(defaults(s.mode, s.v.model));
                   close();
                 }}
               >
-                リセットする
+                Reset settings
               </button>
             </>
           )}
           {page === "cancel" && (
             <>
               <p>
-                サーバーのジョブと一時ファイルが削除されます。中止せず追跡だけ終了することもできます。
+                Canceling deletes the job and its files from the server. To
+                leave the job running, stop tracking it instead.
               </p>
               <div className="row">
                 <button
@@ -338,7 +343,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                     close();
                   }}
                 >
-                  削除して中止
+                  Cancel and delete
                 </button>
                 <button
                   onClick={() => {
@@ -346,7 +351,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                     close();
                   }}
                 >
-                  追跡のみ終了
+                  Stop tracking
                 </button>
               </div>
             </>
@@ -354,14 +359,14 @@ export function Modal({ s, open, page }: Props & { page: string }) {
           {page === "history" && (
             <>
               {!s.history.length && (
-                <p>生成が完了すると、ここに保存した動画が表示されます。</p>
+                <p>Saved videos will appear here after generation.</p>
               )}
               {s.history.map((item) => (
                 <div className="entry" key={item.id}>
                   <h3>
                     <History />
                     <span className="tag">{modeOf(item.config)}</span>
-                    {new Date(item.date).toLocaleString()}
+                    {new Date(item.date).toLocaleString("en-US")}
                     <GenerationTime seconds={item.elapsedSeconds} />
                   </h3>
                   <p>{item.config.prompt}</p>
@@ -373,7 +378,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                         close();
                       }}
                     >
-                      再生
+                      Play
                     </button>
                     <button
                       onClick={() => {
@@ -381,7 +386,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                         close();
                       }}
                     >
-                      設定を復元
+                      Restore settings
                     </button>
                     <button
                       onClick={() =>
@@ -389,7 +394,7 @@ export function Modal({ s, open, page }: Props & { page: string }) {
                       }
                     >
                       <Download />
-                      別名で保存
+                      Save as
                     </button>
                   </div>
                 </div>

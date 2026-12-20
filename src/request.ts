@@ -19,10 +19,10 @@ export function resolveModel(input: string, models: Model[]) {
   const match = models.find((m) => m.id === id || m.id === id + ".safetensors");
   if (!match)
     throw Error(
-      `「${id}」が /v1/models にありません。接続設定の「外部起動用の設定」を確認してください。`,
+      `Model "${id}" is missing from /v1/models. Check External launch settings under Connection and models.`,
     );
   if (match.capabilities?.video === false && match.source !== "active")
-    throw Error("動画対応のモデルを選択してください。");
+    throw Error("Select a model that supports video.");
   return match.id;
 }
 export function roundedFrames(v: Values) {
@@ -37,7 +37,7 @@ function asMedia(value: string) {
 function reference(value: string) {
   const { path, size, window, promptOnly, invalid } = readRef(value);
   if (!path || path === "@" || invalid)
-    throw Error("参照は @パス|サイズ|窓|prompt の形式で指定してください。");
+    throw Error("Use the reference format @path|size|window|prompt.");
   return {
     data: asMedia(path),
     size: size || undefined,
@@ -70,7 +70,7 @@ export function payload(v: Values) {
   if (v.extra?.trim()) {
     const extras = JSON.parse(v.extra);
     if (!extras || typeof extras !== "object" || Array.isArray(extras))
-      throw Error("追加 JSON はオブジェクトで指定してください。");
+      throw Error("Extra JSON must be an object.");
     return { ...data, ...extras } as Record<string, unknown>;
   }
   return data;
@@ -78,7 +78,7 @@ export function payload(v: Values) {
 export function request(v: Values, models: Model[]) {
   const body = payload(v);
   if (!String(body.prompt ?? "").trim() && !body.dub && !body.upscaler)
-    throw Error("プロンプトを入力してください。");
+    throw Error("Enter a prompt.");
   if (body.model) {
     body.model = resolveModel(String(body.model), models);
     // The active-only checkpoint may live outside the server's search roots.
@@ -86,24 +86,24 @@ export function request(v: Values, models: Model[]) {
       delete body.model;
   }
   if (body.seed != null && !/^(-1|random|\d+)$/.test(String(body.seed)))
-    throw Error("シードには整数を指定してください。");
+    throw Error("Enter an integer seed.");
   if (body.frames && (!Number.isInteger(+body.frames) || +body.frames < 5))
-    throw Error("フレーム数は5以上の整数を指定してください。");
+    throw Error("Enter a whole number of frames (at least 5).");
   if (body.seconds && (+body.seconds <= 0 || +body.seconds > 120))
-    throw Error("秒数は0より大きく120以下です。");
+    throw Error("Duration must be greater than 0 and at most 120 seconds.");
   if (!!body.width !== !!body.height)
-    throw Error("幅と高さは両方を指定してください。");
+    throw Error("Specify both width and height.");
   if (
     (body.mask_invert || body.mask_grow || body.mask_feather) &&
     !body.mask &&
     !body.inpaint_mask
   )
-    throw Error("マスクを選択してください。");
+    throw Error("Select a mask.");
   if (
     Array.isArray(body.options) &&
     body.options.some((s) => !/^[-\w]+=/.test(s))
   )
-    throw Error("options は1行に1つ key=value で指定してください。");
+    throw Error("Enter one option per line in key=value format.");
   validateRefs(body, v.remix);
   return body;
 }
@@ -118,7 +118,7 @@ export function command(opts: Values) {
     if (k === "args") {
       for (const line of lines(text)) {
         const match = /^([a-zA-Z0-9-]+)=(.+)$/.exec(line);
-        if (!match) throw Error("追加引数は key=value 形式です。");
+        if (!match) throw Error("Use key=value for each extra argument.");
         add(match[1], match[2]);
       }
     } else if (

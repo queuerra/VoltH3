@@ -13,7 +13,6 @@ import {
   ImagePlus,
   Infinity,
   Settings2,
-  Video,
   X,
   Clapperboard,
   TextCursorInput,
@@ -28,9 +27,13 @@ import { basename } from "./request";
 function FramePreview({ path }: { path: string }) {
   const [missing, setMissing] = useState(false);
   return missing ? (
-    <small className="warn">要再選択</small>
+    <small className="warn">Select again</small>
   ) : (
-    <img src={asset(path)} alt="再選択" onError={() => setMissing(true)} />
+    <img
+      src={asset(path)}
+      alt="Select again"
+      onError={() => setMissing(true)}
+    />
   );
 }
 function Keyframes({ s }: Props) {
@@ -41,7 +44,7 @@ function Keyframes({ s }: Props) {
     <>
       <h3>
         <Clapperboard />
-        キーフレーム <small>任意</small>
+        Keyframes <small>Optional</small>
         <span className="spacer" />
         <button
           className="plain"
@@ -51,7 +54,7 @@ function Keyframes({ s }: Props) {
           }
         >
           <ArrowLeftRight />
-          入れ替え
+          Swap
         </button>
         <button
           className="plain"
@@ -59,7 +62,7 @@ function Keyframes({ s }: Props) {
           onClick={() => change("last-frame", first)}
         >
           <Infinity />
-          ループ
+          Loop
         </button>
       </h3>
       <div className="cards">
@@ -88,14 +91,14 @@ function Keyframes({ s }: Props) {
                 )}
                 <span>
                   {f.label}
-                  <small>{path ? basename(path) : "画像を選択"}</small>
+                  <small>{path ? basename(path) : "Choose image"}</small>
                 </span>
                 {!path && <Plus />}
               </button>
               {path && (
                 <button
                   className="remove"
-                  title="画像を外す"
+                  title="Remove image"
                   onClick={() => change(f.key, "")}
                 >
                   <X />
@@ -134,8 +137,8 @@ function Inputs(props: Props) {
           <details open={frames.some((f) => !!v[f.key])}>
             <summary>
               <ChevronDown />
-              開始・終了フレームも指定{" "}
-              {frames.some((f) => v[f.key]) && "（指定あり）"}
+              Opening and closing frames{" "}
+              {frames.some((f) => v[f.key]) && "(selected)"}
             </summary>
             <Keyframes {...props} />
           </details>
@@ -145,23 +148,23 @@ function Inputs(props: Props) {
       )}
       <h3>
         <TextCursorInput />
-        プロンプト
+        Prompt
         <span className="spacer" />
         {ref && !v.prompt && (
           <button className="plain" onClick={() => insert(refTemplate)}>
-            6項目のひな形
+            Six-section template
           </button>
         )}
-        <small>{v.prompt?.length || 0} 文字</small>
+        <small>{v.prompt?.length || 0} chars</small>
       </h3>
       <textarea
         ref={prompt}
         className={ref ? "prompt ref-prompt" : "prompt"}
-        aria-label="プロンプト"
+        aria-label="Prompt"
         placeholder={
           ref
-            ? "例: The subject in <Picture 1> follows the motion of <Video 1>…"
-            : "被写体の動き、カメラワーク、環境音などを入力…"
+            ? "The subject in <Picture 1> follows the motion of <Video 1>…"
+            : "Describe the action, camera movement and ambient sound…"
         }
         value={v.prompt || ""}
         onChange={(e) => change("prompt", e.target.value)}
@@ -169,11 +172,11 @@ function Inputs(props: Props) {
       <PromptAssistant s={s} />
       <button className="plain neg" onClick={() => setNeg(!neg)}>
         <ChevronDown />
-        ネガティブプロンプト {v["prompt-neg"] ? "•" : ""}
+        Negative prompt {v["prompt-neg"] ? "•" : ""}
       </button>
       {neg && (
         <textarea
-          placeholder="避けたい要素（CFG > 1 で有効）"
+          placeholder="What to avoid (requires CFG > 1)"
           value={v["prompt-neg"] || ""}
           onChange={(e) => change("prompt-neg", e.target.value)}
         />
@@ -184,22 +187,22 @@ function Inputs(props: Props) {
 function Preview({ s, open }: Props) {
   const chosen = s.selected;
   return (
-    <section className="viewer">
+    <section className="viewer" aria-label="Video preview">
       {s.locked ? (
         <div className="progress">
           <MonitorPlay />
           <h2>
             {s.posting
-              ? "送信中"
+              ? "Submitting"
               : s.saving
-                ? "保存中"
+                ? "Saving"
                 : s.paused
-                  ? "追跡を一時停止中"
+                  ? "Tracking paused"
                   : !s.ready
-                    ? "再接続待ち"
+                    ? "Reconnecting"
                     : s.job?.status === "queued"
-                      ? "キューで待機中"
-                      : "生成中"}{" "}
+                      ? "Queued"
+                      : "Generating"}{" "}
             · {s.job?.progress || 0}%{" "}
             {s.active?.id === s.job?.id && s.job?.status !== "queued" && (
               <GenerationTime seconds={s.job?.elapsed_s} />
@@ -215,27 +218,17 @@ function Preview({ s, open }: Props) {
                   s.pause(false);
                 }}
               >
-                再試行
+                Retry
               </button>
             )}
             {!s.saving && s.active && (
-              <button onClick={() => open("cancel")}>中止…</button>
+              <button onClick={() => open("cancel")}>Cancel…</button>
             )}
           </div>
         </div>
       ) : chosen?.path ? (
         <video key={chosen.id} src={asset(chosen.path)} controls playsInline />
-      ) : (
-        <div className="landscape">
-          <div className="legend">
-            <Video />
-            PREVIEW
-          </div>
-          <span>
-            MiniMax H3 <i /> {s.mode}
-          </span>
-        </div>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -255,23 +248,23 @@ export function App() {
       <header>
         <div className="brand">
           <img src={appIcon} width="36" height="36" alt="" />
-          Volth3
+          VoltH3
         </div>
         <nav>
           <span>
             <Clapperboard />
-            動画生成
+            Generate
           </span>
           <button onClick={() => open("history")}>
             <History />
-            履歴
+            History
           </button>
         </nav>
         <span className="spacer" />
         {s.ready && s.health && (
           <span className="gpu" title={s.health.gpu}>
             <Cpu />
-            VRAM 空き {(s.health.vram_free_mb / 1024).toFixed(1)} GB
+            Free VRAM {(s.health.vram_free_mb / 1024).toFixed(1)} GB
           </span>
         )}
         <button
@@ -281,14 +274,14 @@ export function App() {
         >
           <i className={s.ready ? "live" : ""} />
           {s.ready
-            ? "tela 接続済み"
+            ? "tela connected"
             : s.failure
-              ? "tela 未接続"
+              ? "tela disconnected"
               : s.health
-                ? "読込中"
-                : "接続確認中"}
+                ? "Loading"
+                : "Connecting"}
         </button>
-        <button title="接続とモデル" onClick={() => open("server")}>
+        <button title="Connection and models" onClick={() => open("server")}>
           <Settings2 />
         </button>
       </header>
@@ -308,7 +301,7 @@ export function App() {
                 }
               >
                 <Download />
-                別名で保存
+                Save as
               </button>
             )}
           </div>

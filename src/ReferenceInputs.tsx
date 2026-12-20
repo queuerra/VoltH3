@@ -48,27 +48,28 @@ export function ReferenceInputs({
     <>
       <h3 className="ref-header">
         <Layers />
-        参照素材 <small>{list.length} 件</small>
+        References <small>{list.length}</small>
         <span className="spacer" />
         <button onClick={() => add("image")}>
           <ImagePlus />
-          画像
+          Image
         </button>
         <button onClick={() => add("video")}>
           <Video />
-          動画
+          Video
         </button>
         <button onClick={() => add("audio")}>
           <AudioLines />
-          音声
+          Audio
         </button>
       </h3>
       <p>
-        複数選択可。タグを押すとプロンプトに挿入します。並べ替えた後は文中の番号も確認してください。
+        Select one or more files. Click a tag to insert it into the prompt.
+        Check tag numbers after reordering.
       </p>
-      {v.remix && <p>Remix 元は &lt;Video 1&gt; です。</p>}
+      {v.remix && <p>The remix source is &lt;Video 1&gt;.</p>}
       {v.input_reference && (
-        <p>先頭に入力参照（input_reference）: {basename(v.input_reference)}</p>
+        <p>First reference (input_reference): {basename(v.input_reference)}</p>
       )}
       <datalist id="imageSize">
         <option>match</option>
@@ -100,7 +101,7 @@ export function ReferenceInputs({
             const file = await pick(kind === "image" ? "image" : "media");
             if (!file) return;
             if (kind && mediaKind(file) !== kind)
-              throw Error("同じ種類の素材を選択してください。");
+              throw Error("Choose a file of the same media type.");
             update({ path: "@" + file });
           } catch (e) {
             s.error(String(e));
@@ -109,7 +110,9 @@ export function ReferenceInputs({
         return (
           <div className="reference" key={i}>
             <div className="row">
-              {src && kind === "image" && <img src={src} alt="参照画像" />}
+              {src && kind === "image" && (
+                <img src={src} alt="Reference image" />
+              )}
               {labels[i] && (
                 <button className="tag" onClick={() => insert(labels[i])}>
                   {labels[i]}
@@ -118,14 +121,14 @@ export function ReferenceInputs({
               <button
                 className="plain ref-name"
                 onClick={replace}
-                title={`再選択: ${ref.path}`}
+                title={`Select again: ${ref.path}`}
               >
                 <FolderOpen />
                 <span>{basename(ref.path.replace(/^@/, ""))}</span>
               </button>
               <button
                 className="plain"
-                title="上へ"
+                title="Move up"
                 disabled={!i}
                 onClick={() => move(i - 1)}
               >
@@ -133,7 +136,7 @@ export function ReferenceInputs({
               </button>
               <button
                 className="plain"
-                title="下へ"
+                title="Move down"
                 disabled={i === list.length - 1}
                 onClick={() => move(i + 1)}
               >
@@ -141,7 +144,7 @@ export function ReferenceInputs({
               </button>
               <button
                 className="plain"
-                title="参照を外す"
+                title="Remove reference"
                 onClick={() => save(list.filter((_, j) => i !== j))}
               >
                 <X />
@@ -156,7 +159,7 @@ export function ReferenceInputs({
             {(kind === "image" || kind === "video") && (
               <div className="ref-options row">
                 <label>
-                  サイズ
+                  Size
                   <input
                     list={`${kind}Size`}
                     placeholder={kind === "video" ? "0.23mp" : "match"}
@@ -165,20 +168,20 @@ export function ReferenceInputs({
                   />
                 </label>
                 <label>
-                  窓
+                  Window
                   <input
-                    placeholder="例: 0..2"
+                    placeholder="e.g. 0..2"
                     value={ref.window}
                     onChange={(e) => update({ window: e.target.value })}
                   />
                 </label>
-                <label title="VAE には渡さず、プロンプトの解釈にだけ使用">
+                <label title="Use only for prompt interpretation and skip VAE encoding">
                   <input
                     type="checkbox"
                     checked={ref.promptOnly}
                     onChange={(e) => update({ promptOnly: e.target.checked })}
                   />
-                  プロンプト専用
+                  Prompt only
                 </label>
               </div>
             )}
@@ -188,12 +191,12 @@ export function ReferenceInputs({
       {videos > 0 && (
         <>
           <p>
-            音声付き動画には順に &lt;Audio N&gt;
-            が付き、単独音声はその続きです。動画の音声を差し替える場合は同じ番号を使います。
+            Video soundtracks get &lt;Audio N&gt; tags first, followed by
+            standalone audio clips. To replace a soundtrack, use its tag number.
           </p>
           {kinds.includes("audio") && (
             <label className="soundtracks">
-              単独音声より前の動画音声数
+              Video soundtracks before standalone audio
               <input
                 type="number"
                 min="0"
@@ -201,7 +204,7 @@ export function ReferenceInputs({
                 value={offset}
                 onChange={(e) => change("soundtracks", e.target.value)}
               />
-              <small>タグの番号だけを補正</small>
+              <small>Adjusts tag numbers only</small>
             </label>
           )}
         </>

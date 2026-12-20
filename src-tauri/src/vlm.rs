@@ -72,15 +72,15 @@ pub struct PromptApi {
 
 fn chat_body(input: &Input, alias: &str) -> Result<Value> {
     if input.prompt.trim().is_empty() || input.prompt.chars().count() > 6000 {
-        return Err("希望や下書きを短くしてください（指示文込みで6000文字まで）。".into());
+        return Err("Shorten your draft or instructions. The full prompt can contain up to 6,000 characters.".into());
     }
     if input.images.len() > 4 {
-        return Err("プロンプト生成用の画像は4枚までです。".into());
+        return Err("Use up to four images for prompt generation.".into());
     }
     let mut content = Vec::new();
     for image in &input.images {
         if !image.starts_with("data:image/jpeg;base64,") || image.len() > 2_000_000 {
-            return Err("縮小画像の形式またはサイズが不正です。".into());
+            return Err("Invalid thumbnail format or size.".into());
         }
         content.push(json!({"type":"image_url","image_url":{"url":image}}));
     }
@@ -212,22 +212,22 @@ fn request(
 async fn api_json(req: reqwest::RequestBuilder) -> Result<Value> {
     let raw = req.send().await.map_err(|e| {
         if e.is_timeout() {
-            "プロンプト生成 API がタイムアウトしました。".to_string()
+            "The prompt API timed out.".to_string()
         } else {
-            format!("プロンプト生成 API に接続できません。URL と起動状態を確認してください。{e}")
+            format!("Cannot connect to the prompt API. Check the URL and make sure the server is running. {e}")
         }
     })?;
     let status = raw.status();
     let data: Value = raw
         .json()
         .await
-        .map_err(|_| format!("HTTP {status}: API から有効な JSON が返されませんでした。"))?;
+        .map_err(|_| format!("HTTP {status}: The API returned invalid JSON."))?;
     let error = &data["error"];
     if !status.is_success() || !error.is_null() {
         let message = error["message"]
             .as_str()
             .or_else(|| error.as_str())
-            .unwrap_or("API のリクエストに失敗しました。");
+            .unwrap_or("The API request failed.");
         return Err(format!(
             "HTTP {status}: {}",
             message.chars().take(450).collect::<String>()
@@ -242,7 +242,7 @@ pub async fn vlm_models(server: Server) -> Result<Vec<String>> {
     let response = api_json(req.timeout(Duration::from_secs(15))).await?;
     let models = response["data"]
         .as_array()
-        .ok_or("モデル一覧を取得できません。モデル ID を直接入力してください。")?;
+        .ok_or("Could not load models. Enter a model ID manually.")?;
     Ok(models
         .iter()
         .filter_map(|m| m["id"].as_str())
@@ -259,19 +259,19 @@ async fn chat(client: &Client, server: &Server, body: Value) -> Result<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from)
-        .ok_or_else(|| "モデルから回答がありません。".into())
+        .ok_or_else(|| "The model returned no answer.".into())
 }
 
 async fn generate_api(worker: &Worker, api: PromptApi, input: &Input) -> Result<String> {
     let model = api.model.trim();
     if model.is_empty() {
-        return Err("モデル ID を指定してください。".into());
+        return Err("Enter a model ID.".into());
     }
     let body = chat_body(input, model)?;
     let task = {
         let mut slot = worker.task.lock().map_err(err)?;
         if slot.is_some() {
-            return Err("プロンプトを生成中です。".into());
+            return Err("Prompt generation is already in progress.".into());
         }
         let task = tokio::spawn(async move { chat(&client()?, &api.server, body).await });
         *slot = Some(Task::Api(task.abort_handle()));
@@ -291,7 +291,7 @@ async fn infer(
     let ready = async {
         loop {
             if exited()? {
-                return Err("VLM が起動できません。llama.cpp のバージョンとモデル・mmproj の組み合わせを確認してください。".to_string());
+                return Err("Could not start the VLM. Check the llama.cpp version and make sure the model and mmproj file match.".to_string());
             }
             // Verify the random alias before sending any image or prompt to this port.
             let probe = request(&client, server, Method::GET, "models")?
@@ -302,7 +302,7 @@ async fn infer(
                 if res.status().is_success() {
                     let data = res.json::<Value>().await.map_err(err)?;
                     if data["data"][0]["id"] != alias {
-                        return Err("ローカル VLM を識別できません。".into());
+                        return Err("Could not verify the local VLM instance.".into());
                     }
                     return Ok(());
                 }
@@ -312,7 +312,7 @@ async fn infer(
     };
     timeout(Duration::from_secs(120), ready)
         .await
-        .map_err(|_| "VLM の起動がタイムアウトしました。")??;
+        .map_err(|_| "The VLM timed out during startup.")??;
     chat(&client, server, body).await
 }
 
@@ -341,11 +341,11 @@ pub async fn generate_prompt(
     let stderr = {
         let mut slot = worker.task.lock().map_err(err)?;
         if slot.is_some() {
-            return Err("VLM は実行中です。".into());
+            return Err("The VLM is already running.".into());
         }
         let mut child = command(&files, port, &alias, &key, input.cpu)
             .spawn()
-            .map_err(|e| format!("llama-server.exe を起動できません: {e}"))?;
+            .map_err(|e| format!("Could not start llama-server.exe: {e}"))?;
         let stderr = child.stderr.take().unwrap();
         *slot = Some(Task::Local(child));
         stderr
@@ -366,7 +366,7 @@ pub async fn generate_prompt(
         || {
             let mut slot = worker.task.lock().map_err(err)?;
             let Some(Task::Local(child)) = slot.as_mut() else {
-                return Err("VLM は終了しています。".into());
+                return Err("The VLM has stopped.".into());
             };
             Ok(child.try_wait().map_err(err)?.is_some())
         },
@@ -383,7 +383,7 @@ pub async fn generate_prompt(
     result.map_err(|message| {
         if oom || memory_error(&message) {
             if input.cpu {
-                "メモリ不足です。小さい量子化モデルを選ぶか画像を減らしてください。".into()
+                "Out of memory. Choose a smaller quantized model or use fewer images.".into()
             } else {
                 "GPU_MEMORY".into()
             }
@@ -600,7 +600,7 @@ mod tests {
             if alias == "local" {
                 assert_eq!(response.unwrap(), "fly");
             } else {
-                assert!(response.unwrap_err().contains("識別"));
+                assert!(response.unwrap_err().contains("verify the local VLM"));
             }
             stub.join().unwrap();
         }

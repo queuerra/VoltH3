@@ -16,6 +16,8 @@ import { dirname, join, resolve } from "node:path";
 const read = (path) => readFileSync(path, "utf8");
 const manifest = JSON.parse(read("package.json"));
 const { version } = manifest;
+const config = JSON.parse(read("src-tauri/tauri.conf.json"));
+const { productName } = config;
 const cargo = JSON.parse(
   execFileSync(
     "cargo",
@@ -36,7 +38,7 @@ const cargo = JSON.parse(
 const packages = new Map(cargo.packages.map((p) => [p.id, p]));
 if (
   packages.get(cargo.resolve.root).version !== version ||
-  JSON.parse(read("src-tauri/tauri.conf.json")).version !== version
+  config.version !== version
 ) {
   throw Error(
     "Version mismatch between package.json, Cargo.toml and tauri.conf.json",
@@ -106,24 +108,19 @@ for (const id of ids) {
 const output = resolve("release");
 mkdirSync(output, { recursive: true });
 const stage = mkdtempSync(join(output, "stage-"));
-const archive = `Volth3-${version}-windows-x64.zip`;
+const archive = `${productName}-${version}-windows-x64.zip`;
 try {
   mkdirSync(join(stage, "docs"));
-  for (const file of [
-    "README.md",
-    "README.ja.md",
-    "docs/volth3.png",
-    "launch-tela.cmd",
-  ]) {
+  for (const file of ["README.md", "docs/volth3.png", "launch-tela.cmd"]) {
     copyFileSync(file, join(stage, file));
   }
-  copyFileSync(exe, join(stage, "volth3.exe"));
+  copyFileSync(exe, join(stage, `${productName}.exe`));
   const sections = [...notices].map(
     ([text, labels]) => `${labels.sort().join("\n")}\n\n${text}`,
   );
   writeFileSync(
     join(stage, "THIRD-PARTY-NOTICES.txt"),
-    `Third-party notices for Volth3 ${version}\nUnmodified component sources are available from the package links below.\n\n${sections.join("\n\n-----\n\n")}\n`,
+    `Third-party notices for ${productName} ${version}\nUnmodified component sources are available from the package links below.\n\n${sections.join("\n\n-----\n\n")}\n`,
   );
   const zip = join(output, archive);
   execFileSync(join(process.env.SystemRoot, "System32", "tar.exe"), [

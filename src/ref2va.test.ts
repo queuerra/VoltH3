@@ -41,7 +41,7 @@ test("checkpoint detection, manual mode and independent saved drafts", () => {
 
 test("Ref2VA mixed uploads retain metadata, ordering and guide-derived defaults", () => {
   const lines = [
-    "@E:\\顔.jpg|max|0..2|prompt",
+    "@E:\\face.jpg|max|0..2|prompt",
     "@guide.mp4|0.23mp",
     "@voice.wav",
     "@img.png||w2",
@@ -79,7 +79,7 @@ test("Ref2VA mixed uploads retain metadata, ordering and guide-derived defaults"
   const upload = (path: string) => ({ $upload: path, suffix: "" });
   assert.deepEqual(JSON.parse(JSON.stringify(b.refs)), [
     {
-      data: upload("E:\\顔.jpg"),
+      data: upload("E:\\face.jpg"),
       size: "max",
       window: "0..2",
       prompt_only: true,
@@ -114,10 +114,10 @@ test("Pika and AnyFlow schedules replace the startup LoRA and omit steps", () =>
 
 test("reject invalid modifiers, pin conflicts and ambiguous forced audio before uploading", () => {
   for (const [refs, pattern] of [
-    ["@clip.mp4|736x1312", /動画/],
-    ["@a.wav|||prompt", /音声/],
-    ["@a.png|||oops", /形式/],
-    ["@a.jpg|0mp", /サイズ/],
+    ["@clip.mp4|736x1312", /video reference size/],
+    ["@a.wav|||prompt", /Audio references/],
+    ["@a.png|||oops", /reference format/],
+    ["@a.jpg|0mp", /image size/],
   ] as const)
     assert.throws(() => request({ ...draft, refs }, models), pattern);
   assert.throws(

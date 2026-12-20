@@ -26,7 +26,7 @@ export function Control({ field, v, change, error }: Bind & { field: Field }) {
   const props = {
     id,
     value,
-    placeholder: field.hint || "既定",
+    placeholder: field.hint || "Default",
     title: value || field.hint,
     onChange: (
       e: React.ChangeEvent<
@@ -38,7 +38,7 @@ export function Control({ field, v, change, error }: Bind & { field: Field }) {
   const input =
     kind === "flag" || kind === "select" ? (
       <select {...props}>
-        <option value="">既定</option>
+        <option value="">Default</option>
         {options?.map((s) => (
           <option key={s}>{s}</option>
         ))}
@@ -67,7 +67,7 @@ export function Control({ field, v, change, error }: Bind & { field: Field }) {
     >
       <label htmlFor={id} title={key}>
         {label}
-        <small>{key}</small>
+        {label.toLowerCase() !== key && <small>{key}</small>}
       </label>
       <div className="row">
         {input}
@@ -79,13 +79,13 @@ export function Control({ field, v, change, error }: Bind & { field: Field }) {
           </datalist>
         )}
         {["media", "model", "folder", "file", "image"].includes(kind) && (
-          <button title={many ? "ファイルを追加" : "参照"} onClick={browse}>
+          <button title={many ? "Add files" : "Browse"} onClick={browse}>
             <FolderOpen />
           </button>
         )}
         {key === "seed" && (
           <button
-            title="シードを抽選"
+            title="Randomize seed"
             onClick={() =>
               set(String(crypto.getRandomValues(new Uint32Array(1))[0] || 1))
             }
@@ -113,10 +113,10 @@ export function Sections({
       <div className="search row">
         <Search />
         <input
-          aria-label="詳細設定を検索"
+          aria-label="Search advanced settings"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="詳細設定を検索  /  LoRA, spark…"
+          placeholder="Search settings, e.g. LoRA or Spark…"
         />
         {query && (
           <button onClick={() => setQuery("")}>
@@ -124,9 +124,7 @@ export function Sections({
           </button>
         )}
       </div>
-      {!groups.some((g) => match(g).length) && (
-        <p>該当する項目はありません。</p>
-      )}
+      {!groups.some((g) => match(g).length) && <p>No matching settings.</p>}
       {groups.map((g, i) => {
         const fields = match(g);
         const count = g.fields.filter((f) => bind.v[f.key]?.trim()).length;
@@ -141,18 +139,17 @@ export function Sections({
                 {g.title}
                 {count > 0 && <b>{count}</b>}
               </summary>
-              {g.fields.some((f) => f.many) && (
-                <p>複数指定は1行ずつ入力します。</p>
-              )}
+              {g.fields.some((f) => f.many) && <p>Enter one item per line.</p>}
               {g.fields.some((f) => f.kind === "media") && (
                 <p>
-                  選択ファイル（@）はアップロード。パス直書きにはサーバーの
-                  --allow-local-paths が必要です。
+                  Files selected with @ are uploaded. Server paths require
+                  --allow-local-paths.
                 </p>
               )}
               {g.fields.some((f) => f.key === "refs") && (
                 <p>
-                  追加の参照は「@パス|サイズ|窓|prompt」の形式で個別指定できます。例：@画像.png|1mp|0..1
+                  Use @path|size|window|prompt for each reference, e.g.
+                  @image.png|1mp|0..1.
                 </p>
               )}
               <div className="grid">

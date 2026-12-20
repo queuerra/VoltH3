@@ -9,7 +9,7 @@ import type { Mode } from "./workflow";
 
 const labels = {
   runtime: "llama-server.exe",
-  model: "VLM 本体 (.gguf)",
+  model: "VLM (.gguf)",
   projector: "mmproj (.gguf)",
 };
 type FileKey = keyof typeof labels;
@@ -34,7 +34,7 @@ async function thumbnail(path: string) {
       .drawImage(image, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL("image/jpeg", 0.9);
   } catch {
-    throw Error(`画像を選択し直してください: ${basename(path)}`);
+    throw Error(`Select the image again: ${basename(path)}`);
   }
 }
 
@@ -95,8 +95,8 @@ export function PromptAssistant({ s }: { s: Studio }) {
       if (list.length === 1 && !model.trim()) setModel(list[0]);
       setStatus(
         list.length
-          ? `${list.length} 件のモデルを取得しました。`
-          : "モデルがありません。モデル ID を直接入力してください。",
+          ? `Models found: ${list.length}`
+          : "No models found. Enter a model ID manually.",
       );
     } catch (e) {
       setError(String(e));
@@ -110,7 +110,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
     cancelled.current = false;
     s.setPrompting(true);
     setError("");
-    setStatus("画像を準備中…");
+    setStatus("Preparing images…");
     try {
       const images: string[] = [];
       for (const { path } of pictures) {
@@ -121,7 +121,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
       let fallback = false;
       let text: string;
       if (external) {
-        setStatus("API で候補を生成中…");
+        setStatus("Generating a suggestion via the API…");
         text = await invoke<string>("generate_prompt", {
           api: { server, model: model.trim() },
           input: { prompt, images },
@@ -130,12 +130,12 @@ export function PromptAssistant({ s }: { s: Studio }) {
         localStorage.setItem("promptModel", model.trim());
       } else {
         text = await runWithFallback(cpu, async (useCpu) => {
-          if (cancelled.current) throw Error("中止");
+          if (cancelled.current) throw Error("Canceled");
           fallback = useCpu && !cpu;
           setStatus(
             fallback
-              ? "VRAM 不足のため CPU で再試行中…"
-              : `VLM を起動・生成中（${useCpu ? "CPU" : "自動"}）…`,
+              ? "Insufficient VRAM. Retrying on CPU…"
+              : `Starting the VLM and generating a suggestion (${useCpu ? "CPU" : "auto"})…`,
           );
           return invoke<string>("generate_prompt", {
             input: { prompt, images, cpu: useCpu },
@@ -144,13 +144,13 @@ export function PromptAssistant({ s }: { s: Studio }) {
       }
       if (!cancelled.current) {
         setResult({ mode: s.mode, text });
-        setStatus(fallback ? "VRAM 不足のため CPU で生成しました。" : "");
+        setStatus(fallback ? "Used the CPU because VRAM was low." : "");
       }
     } catch (e) {
       setStatus("");
       if (!cancelled.current) setError(String(e));
     } finally {
-      if (cancelled.current) setStatus("中止しました。");
+      if (cancelled.current) setStatus("Canceled.");
       s.setPrompting(false);
     }
   }
@@ -159,12 +159,12 @@ export function PromptAssistant({ s }: { s: Studio }) {
       <summary>
         <ChevronDown />
         <WandSparkles />
-        プロンプトを生成{busy && <small>生成中…</small>}
+        Generate prompt{busy && <small>Generating…</small>}
       </summary>
       <div
         className="row prompt-sources"
         role="group"
-        aria-label="プロンプトの生成方法"
+        aria-label="Prompt generation method"
       >
         {["api", "local"].map((mode) => (
           <button
@@ -178,7 +178,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
               setStatus("");
             }}
           >
-            {mode === "api" ? "OpenAI 互換 API" : "ローカル VLM を起動"}
+            {mode === "api" ? "OpenAI-compatible API" : "Start local VLM"}
           </button>
         ))}
       </div>
@@ -186,7 +186,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
         <>
           <div className="grid">
             <label>
-              ベース URL
+              Base URL
               <input
                 type="url"
                 list="prompt-urls"
@@ -208,7 +208,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
               </datalist>
             </label>
             <label>
-              API キー（任意・保存しません）
+              API key (optional, never saved)
               <input
                 type="password"
                 autoComplete="off"
@@ -220,10 +220,10 @@ export function PromptAssistant({ s }: { s: Studio }) {
           </div>
           <div className="row prompt-model">
             <label className="spacer">
-              モデル ID
+              Model ID
               <input
                 list="prompt-models"
-                placeholder="一覧から選択または直接入力"
+                placeholder="Select or enter a model ID"
                 disabled={busy || loading}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
@@ -238,7 +238,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
               disabled={busy || loading || !server.url}
               onClick={loadModels}
             >
-              {loading ? "取得中…" : "モデル一覧を取得"}
+              {loading ? "Loading…" : "Fetch models"}
             </button>
           </div>
           <label>
@@ -248,14 +248,15 @@ export function PromptAssistant({ s }: { s: Studio }) {
               disabled={busy || loading}
               onChange={(e) => setSendImages(e.target.checked)}
             />
-            縮小画像も送信する（画像対応モデルのみ）
+            Send thumbnails (vision models only)
           </label>
         </>
       ) : (
         <>
           <p>
-            信頼できる llama.cpp と小型の視覚言語モデル、対応する画像用 mmproj
-            を選択してください。無検閲版も指定できます。アプリはモデルを取得しません。
+            Choose a trusted llama.cpp runtime, a small vision model and its
+            matching mmproj file. Compatible uncensored models also work.
+            Download the files separately.
           </p>
           <div className="vlm-files">
             {(Object.keys(labels) as FileKey[]).map((key) => (
@@ -268,7 +269,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
                 <FolderOpen />
                 <span>
                   {labels[key]}
-                  <small>{basename(files?.[key] || "") || "選択…"}</small>
+                  <small>{basename(files?.[key] || "") || "Choose…"}</small>
                 </span>
               </button>
             ))}
@@ -276,21 +277,24 @@ export function PromptAssistant({ s }: { s: Studio }) {
         </>
       )}
       <p>
-        下書き・希望・生成条件
-        {pictures.length > 0 && `と画像 ${pictures.length} 枚`}
-        {external ? "を指定の API に送信します。" : "を使用します。"}
+        {external ? "The selected API receives" : "The local VLM uses"} your
+        draft, instructions and generation settings
+        {pictures.length > 0 &&
+          ` plus ${pictures.length} thumbnail${pictures.length === 1 ? "" : "s"}`}
+        .
         {omitted > 0 &&
           (pictures.length
-            ? `残りの画像 ${omitted} 枚は対象外です。`
-            : "画像は送信しません。")}
-        {s.mode === "Ref2VA" && "動画・音声はタグのみです。"}
+            ? ` Additional images excluded: ${omitted}.`
+            : " No images will be sent.")}
+        {s.mode === "Ref2VA" &&
+          " Video and audio are represented by tags only."}
       </p>
       <label>
-        希望する内容（任意）
+        Instructions (optional)
         <textarea
           value={wish}
           disabled={busy}
-          placeholder="例：ゆっくりカメラを引いて、夕暮れの街並みを映す"
+          placeholder="Slowly pull back to reveal the city at dusk."
           onChange={(e) => setWish(e.target.value)}
         />
       </label>
@@ -306,7 +310,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
                 localStorage.setItem("vlmCpu", String(e.target.checked));
               }}
             />
-            CPU のみ
+            CPU only
           </label>
         )}
         <span className="spacer" />
@@ -317,12 +321,12 @@ export function PromptAssistant({ s }: { s: Studio }) {
               void invoke("stop_vlm").catch((e) => setError(String(e)));
             }}
           >
-            中止
+            Cancel
           </button>
         ) : (
           <button onClick={generate} disabled={!ready || s.locked}>
             <WandSparkles />
-            候補を生成
+            Generate suggestion
           </button>
         )}
       </div>
@@ -330,15 +334,15 @@ export function PromptAssistant({ s }: { s: Studio }) {
         {error ||
           status ||
           (s.locked
-            ? "動画の処理完了後に使用できます。"
+            ? "Available when video processing finishes."
             : external
-              ? "起動済みの Ollama（11434）や llama-server（8080）などに接続します。"
-              : "自動では VRAM 不足時に CPU で再試行します。")}
+              ? "Connect to a running server such as Ollama (11434) or llama-server (8080)."
+              : "Auto mode retries on CPU if VRAM runs out.")}
       </p>
       {result && (
         <>
           <label>
-            {result.mode} の候補
+            {result.mode} suggestion
             <textarea
               rows={6}
               value={result.text}
@@ -349,7 +353,7 @@ export function PromptAssistant({ s }: { s: Studio }) {
             disabled={busy || !result.text.trim() || s.mode !== result.mode}
             onClick={() => s.change("prompt", result.text.trim())}
           >
-            プロンプト欄に反映
+            Apply to prompt
           </button>
         </>
       )}

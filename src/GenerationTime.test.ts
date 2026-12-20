@@ -9,10 +9,10 @@ function render(seconds?: number) {
 }
 
 test("generation time shows whole seconds, minutes and hours", () => {
-  assert.equal(render(0.7), "<small>生成時間 1秒未満</small>");
-  assert.equal(render(59.999), "<small>生成時間 59秒</small>");
-  assert.equal(render(60), "<small>生成時間 1分0秒</small>");
-  assert.equal(render(3723.5), "<small>生成時間 1時間2分3秒</small>");
+  assert.equal(render(0.7), "<small>Generation time: under 1s</small>");
+  assert.equal(render(59.999), "<small>Generation time: 59s</small>");
+  assert.equal(render(60), "<small>Generation time: 1m 0s</small>");
+  assert.equal(render(3723.5), "<small>Generation time: 1h 2m 3s</small>");
 });
 
 test("old history and invalid server times omit the label", () => {

@@ -62,9 +62,10 @@ async fn pick_refs(
         "image" => IMAGE_EXTS,
         "video" => VIDEO_EXTS,
         "audio" => AUDIO_EXTS,
-        _ => return Err("参照の種類が不正です".into()),
+        _ => return Err("Invalid reference type.".into()),
     };
     let files = rfd::AsyncFileDialog::new()
+        .set_title(format!("Choose {kind} references"))
         .add_filter(&kind, extensions)
         .pick_files()
         .await
@@ -73,7 +74,7 @@ async fn pick_refs(
     for file in files {
         let path = file.path();
         if !media_type(path).is_some_and(|mime| mime.split('/').next() == Some(kind.as_str())) {
-            return Err("選択した素材の種類が一致しません".into());
+            return Err("The selected file does not match the requested media type.".into());
         }
         app.asset_protocol_scope().allow_file(path).map_err(err)?;
         paths.push(path.to_owned());
@@ -89,7 +90,7 @@ async fn pick_refs(
 
 #[tauri::command]
 async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result<Option<PathBuf>> {
-    let dialog = rfd::AsyncFileDialog::new();
+    let dialog = rfd::AsyncFileDialog::new().set_title(format!("Choose {kind}"));
     let picked = match kind.as_str() {
         "folder" => dialog.pick_folder().await,
         "model" => {
@@ -109,12 +110,12 @@ async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result
                 .pick_file()
                 .await
         }
-        _ => return Err("選択形式が不正です".into()),
+        _ => return Err("Invalid file selection type.".into()),
     };
     let Some(file) = picked else { return Ok(None) };
     let path = file.path().to_owned();
     if kind == "media" || kind == "image" {
-        let mime = media_type(&path).ok_or("非対応のファイル形式です")?;
+        let mime = media_type(&path).ok_or("Unsupported file format.")?;
         if !mime.starts_with("application/") {
             app.asset_protocol_scope().allow_file(&path).map_err(err)?;
         }
@@ -130,20 +131,19 @@ async fn pick(app: AppHandle, state: State<'_, Backend>, kind: String) -> Result
 fn encode_body(value: &Value, allowed: &HashSet<PathBuf>, out: &mut Vec<u8>) -> Result<()> {
     match value {
         Value::Object(obj) if obj.contains_key("$upload") => {
-            let path = Path::new(obj["$upload"].as_str().ok_or("ファイル指定が不正です")?);
+            let path = Path::new(obj["$upload"].as_str().ok_or("Invalid file path.")?);
             if !allowed.contains(path) {
-                return Err(format!(
-                    "ファイルを選択し直してください: {}",
-                    path.display()
-                ));
+                return Err(format!("Select the file again: {}", path.display()));
             }
-            let mime = media_type(path).ok_or("非対応の形式です")?;
+            let mime = media_type(path).ok_or("Unsupported file format.")?;
             let size = path.metadata().map_err(err)?.len();
             if size == 0
                 || size > 192 * 1024 * 1024
                 || out.len() as u64 + size.div_ceil(3) * 4 > 256 * 1024 * 1024
             {
-                return Err("空ファイル、または既定の送信上限 (256 MB) を超えています".into());
+                return Err(
+                    "The file is empty or the request exceeds the 256 MiB upload limit.".into(),
+                );
             }
             out.extend_from_slice(format!("\"data:{mime};base64,").as_bytes());
             let mut writer = base64::write::EncoderWriter::new(&mut *out, &STANDARD);
@@ -188,7 +188,7 @@ fn job_id(id: &str) -> Result<&str> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     {
-        return Err("不正なジョブ ID".into());
+        return Err("Invalid job ID.".into());
     }
     Ok(id)
 }
@@ -200,7 +200,7 @@ fn endpoint(base: &str, path: &str) -> Result<Url> {
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err("HTTP(S) サーバーの URL を指定してください".into());
+        return Err("Enter an HTTP or HTTPS server URL.".into());
     }
     url.set_path(&format!("{}{path}", url.path().trim_end_matches('/')));
     Ok(url)
@@ -227,10 +227,9 @@ async fn send(
         .map_err(err)??;
         req = req.header("Content-Type", "application/json").body(bytes);
     }
-    let res = req
-        .send()
-        .await
-        .map_err(|e| format!("tela に接続できません。URL と起動状態を確認してください。{e}"))?;
+    let res = req.send().await.map_err(|e| {
+        format!("Cannot connect to tela. Check the URL and make sure the server is running. {e}")
+    })?;
     let status = res.status();
     if !status.is_success() {
         let text = res.text().await.unwrap_or_default();
@@ -256,7 +255,7 @@ async fn download(mut res: Response, dir: PathBuf, id: &str) -> Result<PathBuf> 
             size += chunk.len();
         }
         if size == 0 {
-            return Err("空の動画です".to_string());
+            return Err("The downloaded video is empty.".to_string());
         }
         file.flush().await.map_err(err)?;
         drop(file);
@@ -292,7 +291,7 @@ async fn api(
         "status" => (Method::GET, format!("/v1/videos/{}", job()?)),
         "cancel" => (Method::DELETE, format!("/v1/videos/{}", job()?)),
         "download" => (Method::GET, format!("/v1/videos/{}/content", job()?)),
-        _ => return Err("未対応の操作です".into()),
+        _ => return Err("Unsupported operation.".into()),
     };
     let res = send(&state, &server, method, &path, body).await?;
     if op == "download" {
@@ -305,6 +304,7 @@ async fn export_video(app: AppHandle, id: String) -> Result<()> {
     let filename = format!("{}.mp4", job_id(&id)?);
     let source = videos(&app)?.join(&filename);
     if let Some(dest) = rfd::AsyncFileDialog::new()
+        .set_title("Save video as")
         .set_file_name(filename)
         .add_filter("Video", &["mp4"])
         .save_file()
@@ -349,7 +349,7 @@ fn main() {
             vlm::stop_vlm
         ])
         .run(tauri::generate_context!())
-        .expect("Volth3");
+        .expect("VoltH3");
 }
 
 #[cfg(test)]
@@ -360,7 +360,7 @@ mod tests {
     fn selected_media_only() {
         let path = std::env::temp_dir().join(format!("volth-test-{}.png", std::process::id()));
         std::fs::write(&path, b"abcde").unwrap();
-        let data = json!({"first-frame":{"$upload":path},"refs":[{"data":{"$upload":path}}],"prompt":"テスト"});
+        let data = json!({"first-frame":{"$upload":path},"refs":[{"data":{"$upload":path}}],"prompt":"Test prompt"});
         assert!(encode_body(&data, &HashSet::new(), &mut vec![]).is_err());
         let mut bytes = vec![];
         encode_body(&data, &HashSet::from([path.clone()]), &mut bytes).unwrap();

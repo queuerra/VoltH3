@@ -6,22 +6,22 @@ import { initial } from "./parameters";
 test("FL2VA: opening and closing roles, duration, and wish without paths", () => {
   const v = {
     ...initial,
-    "first-frame": "@E:\素材\start.png",
-    "last-frame": "@E:\素材\end.jpg",
-    prompt: "波打ち際",
+    "first-frame": "@E:\\media\\start.png",
+    "last-frame": "@E:\\media\\end.jpg",
+    prompt: "At the shoreline",
     audio: "none",
   };
-  const { prompt, pictures } = promptInput(v, "ゆっくり引く");
+  const { prompt, pictures } = promptInput(v, "Pull back slowly");
   assert.deepEqual(
     pictures.map((p) => p.path),
-    ["E:\素材\start.png", "E:\素材\end.jpg"],
+    ["E:\\media\\start.png", "E:\\media\\end.jpg"],
   );
   assert.match(prompt, /opening frame, closing frame/);
   assert.match(prompt, /3\.04 seconds/);
   assert.match(prompt, /Silent video/);
-  assert.match(prompt, /波打ち際/);
-  assert.match(prompt, /ゆっくり引く/);
-  assert.doesNotMatch(prompt, /素材|\.jpg|subject_definitions/);
+  assert.match(prompt, /At the shoreline/);
+  assert.match(prompt, /Pull back slowly/);
+  assert.doesNotMatch(prompt, /media|\.jpg|subject_definitions/);
   assert.match(
     promptInput({ ...v, "last-frame": v["first-frame"] }, "").prompt,
     /Seamless loop/,

@@ -77,7 +77,7 @@ export function useStudio() {
           const list = await api<{ data: Model[] }>({ url, key }, "models");
           if (stopped) return;
           if (!Array.isArray(list.data))
-            throw Error("モデル一覧を取得できません");
+            throw Error("Could not load the model list.");
           setModels(list.data);
           const active = list.data.find((m) => m.source === "active");
           if (active && checkpointMode(active.id) === "Ref2VA") {
@@ -151,7 +151,7 @@ export function useStudio() {
         v.remix,
         body,
       );
-      if (!result.id) throw Error("ジョブ ID がありません");
+      if (!result.id) throw Error("The server returned no job ID.");
       progress(result);
       pause(false);
       setActive({ id: result.id, url, date: Date.now(), config: v });
@@ -174,7 +174,7 @@ export function useStudio() {
         if (stopped) return;
         progress(j);
         if (j.status === "failed") {
-          error(j.error?.message || "生成に失敗しました");
+          error(j.error?.message || "Video generation failed.");
           setActive(null);
           return;
         }

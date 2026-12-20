@@ -80,44 +80,44 @@ export function validateRefs(body: Record<string, unknown>, remix?: string) {
         audios++;
         if (size || item.window || prompt)
           throw Error(
-            "音声参照にはサイズ・窓・プロンプト専用を指定できません。",
+            "Audio references do not support size, window or prompt-only settings.",
           );
         continue;
       }
       if (prompt && body.remake === "on")
-        throw Error("Remake ではプロンプト専用の参照は使えません。");
+        throw Error("Remake does not support prompt-only references.");
       const mp = /^\d*\.?\d+mp$/i.test(size) && parseFloat(size) > 0;
       if (kind === "video") {
         videos++;
         if (prompt) promptVideos++;
         if (size && !mp)
           throw Error(
-            "参照動画のサイズは 0.23mp など正の MP 値で指定してください。",
+            "Set the video reference size to a positive megapixel value such as 0.23mp.",
           );
       } else {
         if (size && !mp && !/^(match|max|[1-9]\d*x[1-9]\d*)$/i.test(size))
           throw Error(
-            "参照画像のサイズは match / max / 0.92mp / 736x1312 などで指定してください。",
+            "Use a valid image size such as match, max, 0.92mp or 736x1312.",
           );
         if (!unknown && prompt && /^\d+$/.test(pins[images]?.trim()))
           throw Error(
-            `プロンプト専用の画像 ${images + 1} は pins で固定できません。`,
+            `Remove image ${images + 1} from pins or turn off Prompt only.`,
           );
         images++;
       }
     }
   }
   if (videos > 16 || audios > 16)
-    throw Error("動画と単独音声の参照はそれぞれ最大16件です。");
+    throw Error("Use up to 16 video references and 16 standalone audio clips.");
   if (
     videos > 1 &&
     (body["ref-mask"] || /^pcrg/i.test(String(body["ref-tokens"])))
   )
-    throw Error("複数の参照動画には ref-mask と pcrg は使えません。");
+    throw Error("Multiple video references do not support ref-mask or pcrg.");
   if (/^forced(:|$)/i.test(String(body.audio))) {
     if (audios > 1)
       throw Error(
-        "複数の音声参照には forced ではなく generate を指定してください。",
+        "Choose generate for multiple audio clips. The forced option requires one source.",
       );
     if (
       !audios &&
@@ -125,7 +125,7 @@ export function validateRefs(body: Record<string, unknown>, remix?: string) {
       (videos > 1 || (videos > 0 && videos === promptVideos))
     )
       throw Error(
-        "forced には音声付きの参照動画1件、または別の音声ファイル1件が必要です。",
+        "The forced option requires one video with sound or one standalone audio clip.",
       );
   }
 }

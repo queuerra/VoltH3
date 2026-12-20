@@ -84,11 +84,11 @@ impl Files {
 #[tauri::command]
 pub async fn vlm_files(files: tauri::State<'_, Files>, pick: Option<String>) -> Result<ModelFiles> {
     if let Some(kind) = pick {
-        let dialog = rfd::AsyncFileDialog::new();
+        let dialog = rfd::AsyncFileDialog::new().set_title(format!("Choose VLM {kind}"));
         let dialog = match kind.as_str() {
             "runtime" => dialog.add_filter("llama-server.exe", &["exe"]),
             "model" | "projector" => dialog.add_filter("GGUF", &["gguf"]),
-            _ => return Err("選択形式が不正です".into()),
+            _ => return Err("Invalid file selection type.".into()),
         };
         if let Some(file) = dialog.pick_file().await {
             let path = file.path().to_owned();
@@ -114,7 +114,7 @@ pub fn validate(kind: &str, path: &Path) -> Result<()> {
         || !path.is_file()
     {
         return Err(format!(
-            "{expected} ファイルを選択し直してください: {}",
+            "Select the {expected} file again: {}",
             path.display()
         ));
     }
@@ -134,8 +134,8 @@ mod tests {
             path: path.clone(),
             saved: Mutex::default(),
         };
-        let first = dir.join("開始.jpg");
-        let last = dir.join("終了.PNG");
+        let first = dir.join("opening-🌅.jpg");
+        let last = dir.join("closing.PNG");
         files
             .remember_images(&[
                 first.clone(),

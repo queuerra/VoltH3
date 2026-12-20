@@ -7,9 +7,9 @@ export function GenerationTime({ seconds }: { seconds?: number }) {
   const minutes = Math.floor(total / 60) % 60;
   return (
     <small>
-      生成時間 {hours > 0 && `${hours}時間`}
-      {total >= 60 && `${minutes}分`}
-      {total < 1 ? "1秒未満" : `${total % 60}秒`}
+      Generation time: {hours > 0 && `${hours}h `}
+      {total >= 60 && `${minutes}m `}
+      {total < 1 ? "under 1s" : `${total % 60}s`}
     </small>
   );
 }
